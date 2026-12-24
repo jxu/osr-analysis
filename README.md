@@ -2,7 +2,7 @@
 
 ## Replay provenance
 
-[provenance.json](provenance.json) uses score IDs as keys. A null replay path identifies a lead without a local file. Other nulls indicate missing information. An empty mods list means no mods were used.
+[provenance.csv](provenance.csv) is the source of truth for replay metadata and classifications. Each row represents one score, keyed by `score_id`. A blank `replay_path` identifies a lead without a local file. Other blank fields indicate missing information. List mods separated by spaces or use `NM` for no mods.
 
 - **Legitimate** plays were recorded by the collector or by players the collector knows are legitimate. The collector confirmed this for the group without specifying which applies to each play.
 - **Suspected cheating** reflects community assessments. The two initial entries have no individual report links or independent confirmation.
@@ -31,7 +31,7 @@ python analyze.py
 python -m unittest
 ```
 
-The default inputs are all osu!standard `.osr` files under `replays/`. Keep classifications in `provenance.json`. The analyzer ignores labels. You can specify files or folders with `python analyze.py folder replay.osr --top 10 --out review`.
+The default inputs are all osu!standard `.osr` files under `replays/`. Keep classifications in `provenance.csv`. The analyzer ignores labels. You can specify files or folders with `python analyze.py folder replay.osr --top 10 --out review`.
 
 Open reports/events.csv for replay timestamps in ms and reports/summary.csv for distributions. Each PNG shows the highest ranked example per category. Dots show recorded positions with duplicate timestamps collapsed to the last position. The ring marks the interpolated review time. Negative times, the startup placeholder and terminal seed are excluded. Gaps over 40 ms split the trace.
 
