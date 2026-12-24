@@ -39,7 +39,7 @@ def align(record):
 
 
 def main():
-    with open("provenance.csv", encoding="utf-8", newline="") as source:
+    with open("replays.csv", encoding="utf-8", newline="") as source:
         ready = [r for r in csv.DictReader(source) if r["local_map_path"] and r["replay_path"]]
     fig = Figure(figsize=(3.4*len(ready), 6), layout="constrained")
     axes = fig.subplots(2, len(ready), squeeze=False)

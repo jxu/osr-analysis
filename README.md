@@ -2,7 +2,7 @@
 
 ## Replay provenance
 
-[provenance.csv](provenance.csv) is the source of truth for replay metadata and classifications. Each row represents one score, keyed by `score_id`. A blank `replay_path` identifies a lead without a local file. Other blank fields indicate missing information. List mods separated by spaces or use `NM` for no mods.
+[replays.csv](replays.csv) is the source of truth for replay metadata and classifications. Each row represents one score, keyed by `score_id`. A blank `replay_path` identifies a lead without a local file. Other blank fields indicate missing information. List mods separated by spaces or use `NM` for no mods.
 
 - **Legitimate** plays were recorded by the collector or by players the collector knows are legitimate. The collector confirmed this for the group without specifying which applies to each play.
 - **Suspected cheating** reflects community or collector assessments. A report linked in `label_evidence_url` may concern the player generally. Use `notes` for score-specific observations.
@@ -17,7 +17,7 @@ SHA-256 identifies each replay file. Beatmap MD5 matches the replay to an exact 
 
 1. Open the score page, for example [e z’s score 8138865524](https://osu.ppy.sh/scores/8138865524). Use the replay download link manually and save the `.osr` file in `replays/`.
 2. Follow the beatmap link to find the difficulty’s beatmap ID. Use that ID, distinct from the score and beatmapset IDs, to download the `.osu` file directly from `https://osu.ppy.sh/osu/<beatmap_id>` into `maps/<beatmap_id>.osu`.
-3. Check that the file’s MD5 matches the replay’s beatmap hash. Record the paths, URLs and hashes in `provenance.csv`.
+3. Check that the file’s MD5 matches the replay’s beatmap hash. Record the paths, URLs and hashes in `replays.csv`.
 
 For automated replay downloads, [osu! API v2](https://osu.ppy.sh/docs/index.html#undocumented-GETapi-v2-scores--score--download) lists `GET /api/v2/scores/{score}/download` with the OAuth `public` scope. This project has yet to test the endpoint or verify which token types it accepts.
 
@@ -69,7 +69,7 @@ python analyze.py
 python -m unittest
 ```
 
-The default inputs are all osu!standard `.osr` files under `replays/`. Keep classifications in `provenance.csv`. The analyzer ignores labels. You can specify files or folders with `python analyze.py folder replay.osr --top 10 --out review`.
+The default inputs are all osu!standard `.osr` files under `replays/`. Keep classifications in `replays.csv`. The analyzer ignores labels. You can specify files or folders with `python analyze.py folder replay.osr --top 10 --out review`.
 
 Open reports/events.csv for replay timestamps in ms and reports/summary.csv for distributions. Each PNG shows the highest ranked example per category. Dots show recorded positions with duplicate timestamps collapsed to the last position. The ring marks the interpolated review time. Negative times, the startup placeholder and terminal seed are excluded. Gaps over 40 ms split the trace.
 
