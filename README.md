@@ -66,6 +66,18 @@ Look for repeated sharp turns at high speed. Measure the angle between incoming 
 
 Exclude tiny movements where jitter dominates the angle. Compare turns with the path the beatmap requires, especially at slider reversals and jumps back to a previous target. Calibrate the time windows and flag thresholds against trusted replays with similar sampling rates.
 
+## Possible future check for replay stealing
+
+A player could submit someone else’s legitimately performed replay, so the movement and timing may look natural. To investigate, compare the replay with available top 50 scores on the same difficulty. Look for long stretches of nearly identical cursor movement and key presses. A close match warrants review of the submission history before drawing conclusions about who played the original.
+
+The scripts currently analyze each replay independently. Existing replay comparison tools can help investigate suspected copies.
+
+## Account history and skill level
+
+An exceptionally difficult play may warrant closer review if the account was only a few months to a year old or had very few plays when the score was submitted. Both are circumstantial clues. A player may have substantial experience outside the account’s recorded history.
+
+The current analysis does not use account age or playcount.
+
 ## Running the analysis
 
 Run with Python 3.10+ from this directory.
