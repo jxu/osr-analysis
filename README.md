@@ -43,3 +43,7 @@ Every 10 ms within a continuous segment, the script compares net displacement in
 - **straight** ranks 150 ms segments spanning at least 100 units with at least five recorded samples by span divided by one plus maximum distance from the straight segment. The summary counts eligible windows and those within half a unit.
 
 These exploratory settings select up to five examples per category per replay, spaced at least 300 ms apart within each category. Windows overlap and categories can highlight the same movement. Counts are not independent events. Scores are for manual review, not probabilities of cheating. Sampling cadence, input resolution, client, mods and beatmap geometry can all influence them. Compare against other plays of the same map with similar settings.
+
+## Possible browser frontend
+
+A TypeScript web app could use [osu-parsers](https://github.com/kionell/osu-parsers) to read `.osr` replays and `.osu` beatmaps locally, letting users inspect flagged events on an interactive timeline without installing software or uploading files. The Python analysis could serve as a reference when checking the browser results.
