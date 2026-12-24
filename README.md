@@ -15,11 +15,18 @@ SHA-256 identifies each replay file. Beatmap MD5 matches the replay to an exact 
 
 ### Collecting files from a score link
 
-1. Open the score page, for example [e z’s score 8138865524](https://osu.ppy.sh/scores/8138865524). Use the replay download link manually and save the `.osr` file in `replays/`.
-2. Follow the beatmap link to find the difficulty’s beatmap ID. Use that ID, distinct from the score and beatmapset IDs, to download the `.osu` file directly from `https://osu.ppy.sh/osu/<beatmap_id>` into `maps/<beatmap_id>.osu`.
+Both the replay and the beatmap can be downloaded programmatically. Only the replay requires an access token.
+
+1. Take the score ID from the score URL. To download the `.osr` file into `replays/`, call [osu! API v2](https://osu.ppy.sh/docs/index.html#undocumented-GETapi-v2-scores--score--download) at `GET https://osu.ppy.sh/api/v2/scores/<score_id>/download` with an `Authorization: Bearer <access_token>` header. Use the [OAuth client credentials grant](https://osu.ppy.sh/docs/index.html#client-credentials-grant) with the `public` scope. No interactive login is needed. Keep `OSU_CLIENT_ID` and `OSU_CLIENT_SECRET` in the gitignored `.env` file. The score page also offers a manual download.
+2. Follow the beatmap link to find the difficulty’s beatmap ID. This differs from the score ID and beatmapset ID. The public URL `https://osu.ppy.sh/osu/<beatmap_id>` serves the `.osu` file without an API token. For example, run this from the project root to download Ascension to Heaven [Death].
+
+   ```sh
+   curl -fsSL https://osu.ppy.sh/osu/111680 -o maps/111680.osu
+   ```
+
 3. Check that the file’s MD5 matches the replay’s beatmap hash. Record the paths, URLs and hashes in `replays.csv`.
 
-For automated replay downloads, [osu! API v2](https://osu.ppy.sh/docs/index.html#undocumented-GETapi-v2-scores--score--download) lists `GET /api/v2/scores/{score}/download` with the OAuth `public` scope. This project has yet to test the endpoint or verify which token types it accepts.
+For [score 8138865524](https://osu.ppy.sh/scores/8138865524), the API replay was byte-for-byte identical to the manual download, and beatmap 111680 matched the replay’s MD5.
 
 ## Heuristics for reviewing possible automation
 
