@@ -13,13 +13,43 @@ The initial files follow `solo-replay-osu_<beatmap ID>_<score ID>.osr`. Both IDs
 
 SHA-256 identifies each replay file. Beatmap MD5 matches the replay to an exact difficulty. Only score 8139631778 matched a local difficulty in the initial inventory. That file omits the numeric beatmap ID. Its archive filename suggests beatmapset 28796.
 
-## Relax timing heuristic
+## Heuristics for reviewing possible automation
+
+These are exploratory review criteria. Keep flags separate from provenance labels. Only the timing heuristic has a proposed replay-level cutoff. The scripts do not automatically classify plays.
+
+### Extremely low unstable rate
 
 For this research, flag a replay as **blatant Relax cheating** when its **rate-adjusted unstable rate (UR) is strictly below 40**. A UR of exactly 40 does not trigger the flag.
 
 For a constant playback rate, calculate `10 × standard deviation of hit errors in map milliseconds ÷ playback rate`. Use the actual speed multiplier, such as 1.5 for default Double Time. If UR already uses real-world timing, as in current osu!lazer results, use it directly.
 
-This threshold is an exploratory heuristic. Keep the flag separate from provenance labels and review the replay before drawing conclusions.
+### Frequent edge hits
+
+An edge hit is a successful hit with the cursor just inside the circle boundary at the moment of judgement. Humans occasionally hit the edge. The hypothesis is that Relax can produce many more edge hits by triggering a press as soon as the cursor enters a hittable circle.
+
+For each successfully hit circle, divide the cursor's distance from the target center by the effective circle radius. A value of 0 means dead center and 1 means the boundary. Account for stacking, circle size and mods. Review values above 1 for timing or position mismatches before counting them. A press matched by timestamp alone does not establish a successful hit.
+
+Report the fraction of successful circle hits close to 1, along with the count and total. Compare similar maps, mods and skill levels. Calibrate the edge band and the unusually high frequency against trusted plays. Check whether the cursor was entering or leaving the circle at the press to test the proposed mechanism.
+
+### Extremely straight jumps
+
+Look for repeated long jumps where the recorded cursor samples stay very close to the straight line between endpoints. Divide the maximum perpendicular deviation by jump length. Inspect jumps with enough distinct samples, exclude slider following and spinner movement, and check whether coordinate rounding explains horizontal or vertical paths.
+
+### Repeated hits at the same relative position
+
+For each hit, subtract the target center from the cursor position and divide both signed offsets by the effective radius. Look for a tight cluster around one point across many targets, including points away from center. Preserve both coordinates because hits at the same distance can fall on opposite sides of a circle. Check whether the cluster persists across different approach directions.
+
+### Extremely consistent key hold times
+
+Nearly identical hold durations across changing rhythms may indicate a key macro or DKMS use. Pair each press with the next release of the same key and measure elapsed time in real-world milliseconds. Analyze each key separately and keep circle taps separate from slider and spinner holds.
+
+Report the median hold duration, median absolute deviation and fraction of taps at the most common recorded duration. Check whether the pattern persists across tempos and note spacings. Timestamp rounding and input polling can make distinct holds appear identical.
+
+### Sudden changes in cursor direction
+
+Look for repeated sharp turns at high speed. Measure the angle between incoming and outgoing movements over short, equal time windows. Report the angle, elapsed time and speed on both sides of the turn. Check the raw frames for a slowdown or pause that the window averages could hide.
+
+Exclude tiny movements where jitter dominates the angle. Compare turns with the path the beatmap requires, especially at slider reversals and jumps back to a previous target. Calibrate the time windows and flag thresholds against trusted replays with similar sampling rates.
 
 ## Running the analysis
 
