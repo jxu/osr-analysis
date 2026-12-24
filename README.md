@@ -5,13 +5,21 @@
 [provenance.csv](provenance.csv) is the source of truth for replay metadata and classifications. Each row represents one score, keyed by `score_id`. A blank `replay_path` identifies a lead without a local file. Other blank fields indicate missing information. List mods separated by spaces or use `NM` for no mods.
 
 - **Legitimate** plays were recorded by the collector or by players the collector knows are legitimate. The collector confirmed this for the group without specifying which applies to each play.
-- **Suspected cheating** reflects community assessments. The two initial entries have no individual report links or independent confirmation.
+- **Suspected cheating** reflects community or collector assessments. A report linked in `label_evidence_url` may concern the player generally. Use `notes` for score-specific observations.
 
 Keep movement findings, account restrictions and score availability separate from labels. Record the acquisition date, original download URL, label source, supporting evidence and dated revisions when available. The initial inventory date is the date the files were catalogued. Acquisition dates and download routes were unknown. Score URLs are lookup references. No online scores were independently verified. HTTP 403 on score 8022574844 indicates a browser verification challenge and leaves score availability unknown.
 
 The initial files follow `solo-replay-osu_<beatmap ID>_<score ID>.osr`. Both IDs come from filenames. The two lazer files also confirm their score IDs through embedded `online_id` values and supply client builds, user IDs and mods. The stable-style replay supplies a version number and legacy mod flags. Play times come from replay headers in UTC to the second.
 
 SHA-256 identifies each replay file. Beatmap MD5 matches the replay to an exact difficulty. Only score 8139631778 matched a local difficulty in the initial inventory. That file omits the numeric beatmap ID. Its archive filename suggests beatmapset 28796.
+
+### Collecting files from a score link
+
+1. Open the score page, for example [e z’s score 8138865524](https://osu.ppy.sh/scores/8138865524). Use the replay download link manually and save the `.osr` file in `replays/`.
+2. Follow the beatmap link to find the difficulty’s beatmap ID. Use that ID, distinct from the score and beatmapset IDs, to download the `.osu` file directly from `https://osu.ppy.sh/osu/<beatmap_id>` into `maps/<beatmap_id>.osu`.
+3. Check that the file’s MD5 matches the replay’s beatmap hash. Record the paths, URLs and hashes in `provenance.csv`.
+
+For automated replay downloads, [osu! API v2](https://osu.ppy.sh/docs/index.html#undocumented-GETapi-v2-scores--score--download) lists `GET /api/v2/scores/{score}/download` with the OAuth `public` scope. This project has yet to test the endpoint or verify which token types it accepts.
 
 ## Heuristics for reviewing possible automation
 
