@@ -1,0 +1,175 @@
+"""Rank unusual cursor movements in standard osu! replays for manual review."""
+import argparse
+import csv
+from pathlib import Path
+
+import numpy as np
+from slider import Replay
+
+
+def clean(actions):
+    rows = {}
+    duplicates = 0
+    last = None
+    for frame in actions:
+        t = round(frame.offset.total_seconds() * 1000)
+        x, y = frame.position
+        if t < 0 or (x, y) == (256, -500):
+            continue
+        if last is not None and t < last:
+            raise ValueError("Unexpected backwards timestamp")
+        if not np.isfinite([x, y]).all():
+            raise ValueError("Invalid cursor coordinate")
+        duplicates += t in rows
+        rows[t] = (x, y)
+        last = t
+    return np.array(list(rows)), np.array(list(rows.values())), duplicates
+
+
+def length(v):
+    return np.linalg.norm(v, axis=-1)
+
+
+def measure(t, xy):
+    # Evaluate on a common clock. Never interpolate across a recording gap.
+    centers = np.arange(t[0] + 75, t[-1] - 74, 10)
+
+    def at(times):
+        return np.column_stack([np.interp(times, t, axis) for axis in xy.T])
+
+    middle = at(centers)
+    incoming = middle - at(centers - 50)
+    outgoing = at(centers + 50) - middle
+    before, after = length(incoming), length(outgoing)
+    cosine = (incoming * outgoing).sum(axis=1) / np.maximum(before * after, 1e-10)
+    angle = np.degrees(np.arccos(cosine.clip(-1, 1)))
+    angle[(before < 1) | (after < 1)] = 0
+    start, end = at(centers - 75), at(centers + 75)
+    chords = end - start
+    spans = length(chords)
+    for i, ms in enumerate(centers):
+        a, b = before[i], after[i]
+        turn = angle[i]
+        deviation = None
+        lo, hi = np.searchsorted(t, [ms - 75, ms + 75])
+        if spans[i] >= 100 and hi - lo >= 5:
+            # Distance to the finite segment, using original samples.
+            points = xy[lo:hi] - start[i]
+            u = (points @ chords[i] / spans[i] ** 2).clip(0, 1)
+            deviation = length(points - u[:, None] * chords[i]).max()
+        yield dict(
+            time_ms=ms, speed=a * 20, next_speed=b * 20, turn_deg=turn,
+            span=spans[i], max_deviation=deviation,
+            fast=a * 20,
+            stop=(a - b) * 20 if b <= 0.2 * a else 0,
+            reversal=min(a, b) * 20 if turn >= 135 else 0,
+            straight=spans[i] / (1 + deviation) if deviation is not None else 0,
+        )
+
+
+KINDS = ("fast", "stop", "reversal", "straight")
+
+
+def rank(windows, count):
+    for kind in KINDS:
+        selected = []
+        for row in sorted(windows, key=lambda w: w[kind], reverse=True):
+            if row[kind] <= 0 or len(selected) >= count:
+                break
+            if all(abs(row["time_ms"] - ms) >= 300 for ms in selected):
+                selected.append(row["time_ms"])
+                yield dict(kind=kind, rank=len(selected), **row)
+
+
+def plot(path, t, xy, events):
+    from matplotlib.figure import Figure
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    fig = Figure(figsize=(12, 3.4), layout="constrained")
+    FigureCanvasAgg(fig)
+    for ax, kind in zip(fig.subplots(1, 4), KINDS):
+        ax.set_title(kind.capitalize())
+        event = next((e for e in events if e["kind"] == kind), None)
+        if event is None:
+            ax.set_axis_off()
+            continue
+        ms = event["time_ms"]
+        gaps = np.flatnonzero(np.diff(t) > 40)
+        left = max([t[j+1] for j in gaps if t[j+1] <= ms] + [ms - 150])
+        right = min([t[j] for j in gaps if t[j] >= ms] + [ms + 150])
+        mask = (t >= left) & (t <= right)
+        x, y = xy[mask].T
+        ax.plot(x, y, color="#a4b4c6", lw=1)
+        ax.scatter(x, y, c=t[mask] - ms, cmap="viridis", s=22)
+        ax.scatter(*(np.interp(ms, t, axis) for axis in xy.T),
+                   facecolors="none", edgecolors="red", s=95)
+        ax.set_aspect("equal", adjustable="datalim")
+        ax.invert_yaxis()
+        ax.set_xlabel(f"{ms / 1000:.3f} s")
+    fig.suptitle(f"{path.stem}    |    300 ms trails, purple to yellow    |    red ring at review time")
+    fig.savefig(path, dpi=145)
+
+
+def analyze(path, out, count, name):
+    replay = Replay.from_path(path, retrieve_beatmap=False)
+    if replay.mode.value != 0:
+        raise ValueError("Only osu!standard supported")
+    actions = replay.actions
+    if len(actions) >= 2 and (actions[-1].offset - actions[-2].offset).total_seconds() == -12.345:
+        actions = actions[:-1]
+    t, xy, duplicates = clean(actions)
+    dt = np.diff(t)
+    breaks = np.flatnonzero(dt > 40) + 1
+    windows = []
+    for idx in np.split(np.arange(len(t)), breaks):
+        if len(idx) and t[idx[-1]] - t[idx[0]] >= 150:
+            windows.extend(measure(t[idx], xy[idx]))
+    if not windows:
+        raise ValueError("No continuous 150 ms of movement recorded")
+    events = list(rank(windows, count))
+    if events:
+        plot(out / (name + ".png"), t, xy, events)
+    deviations = np.array([w["max_deviation"] for w in windows if w["max_deviation"] is not None])
+    summary = dict(file=str(path), version=replay.version, samples=len(t),
+                   duplicate_ms=duplicates, long_windows=len(deviations),
+                   within_0_5_units=int(sum(deviations <= 0.5)), gaps=len(breaks), median_dt_ms=np.median(dt),
+                   speed_p99=np.percentile([w["speed"] for w in windows], 99))
+    summary.update({kind + "_max": max(w[kind] for w in windows) for kind in KINDS})
+    return summary, [dict(file=str(path), **event) for event in events]
+
+
+def write_csv(path, rows, fields):
+    with path.open("w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fields)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({k: round(v, 4) if isinstance(v, float) else v for k, v in row.items()})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("inputs", nargs="*", type=Path, default=[Path("replays")])
+    parser.add_argument("--out", type=Path, default=Path("reports"))
+    parser.add_argument("--top", type=int, default=5)
+    args = parser.parse_args()
+    files = sorted({p for root in args.inputs for p in (root.rglob("*.osr") if root.is_dir() else [root])})
+    if not files or args.top < 1:
+        parser.error("Provide replay files and a positive --top")
+    args.out.mkdir(parents=True, exist_ok=True)
+    summaries, events = [], []
+    for number, path in enumerate(files, 1):
+        name = path.stem
+        if sum(p.stem == name for p in files) > 1:
+            name = f"{number}-{name}"
+        summary, found = analyze(path, args.out, args.top, name)
+        summaries.append(summary)
+        events.extend(found)
+        print(f"{path}  p99 speed {summary['speed_p99']:.0f} units/s, {len(found)} review windows")
+    write_csv(args.out / "summary.csv", summaries, summaries[0].keys())
+    write_csv(args.out / "events.csv", events, [
+        "file", "kind", "rank", "time_ms", "speed", "next_speed", "turn_deg",
+        "span", "max_deviation", *KINDS])
+
+
+if __name__ == "__main__":
+    main()

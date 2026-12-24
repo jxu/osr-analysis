@@ -1,0 +1,136 @@
+{
+  "8138928432": {
+    "score_url": "https://osu.ppy.sh/scores/8138928432",
+    "inventory_date": "2026-12-24",
+    "replay_path": "replays/solo-replay-osu_537887_8138928432.osr",
+    "beatmap_id": 537887,
+    "beatmap_url": "https://osu.ppy.sh/beatmaps/537887",
+    "beatmap_md5": "bb540f17a4de79870ded418f3865a365",
+    "local_map": {
+      "path": "maps/537887.osu",
+      "difficulty": "537887.osu",
+      "download_url": "https://osu.ppy.sh/osu/537887",
+      "beatmapset_id": 231476
+    },
+    "player": {
+      "username": "e z",
+      "id": 38703206
+    },
+    "played_at": "2026-12-24T00:18:59Z",
+    "client": "2026.1223.1-lazer-windows",
+    "mods": [
+      "NC",
+      "HD",
+      "FL"
+    ],
+    "score": 1490429,
+    "max_combo": 438,
+    "replay_sha256": "527b0f8af5af16e4ff510363ff837352796819e9261e456bc1adb653c5ec218c",
+    "label": {
+      "classification": "suspected_cheating",
+      "source": "community_assessment",
+      "confidence": "unverified",
+      "evidence_url": null
+    }
+  },
+  "8136862600": {
+    "score_url": "https://osu.ppy.sh/scores/8136862600",
+    "inventory_date": "2026-12-24",
+    "replay_path": "replays/solo-replay-osu_6043735_8136862600.osr",
+    "beatmap_id": 6043735,
+    "beatmap_url": "https://osu.ppy.sh/beatmaps/6043735",
+    "beatmap_md5": "c91e53033132fc98d0b8d9b03f806d06",
+    "local_map": {
+      "path": "maps/6043735.osu",
+      "difficulty": "6043735.osu",
+      "download_url": "https://osu.ppy.sh/osu/6043735",
+      "beatmapset_id": 2069403
+    },
+    "player": {
+      "username": "ssuj",
+      "id": 38302176
+    },
+    "played_at": "2026-12-23T17:55:34Z",
+    "client": "2026.1223.1-lazer-windows",
+    "mods": [],
+    "score": 1000050,
+    "max_combo": 2967,
+    "replay_sha256": "2434f7b7ab1607172f83fbec9c3e9bc942e07c2ec0e35fd4e4c2cf159450d083",
+    "label": {
+      "classification": "suspected_cheating",
+      "source": "community_assessment",
+      "confidence": "unverified",
+      "evidence_url": null
+    }
+  },
+  "8139631778": {
+    "score_url": "https://osu.ppy.sh/scores/8139631778",
+    "inventory_date": "2026-12-24",
+    "replay_path": "replays/solo-replay-osu_96095_8139631778.osr",
+    "beatmap_id": 96095,
+    "beatmap_url": "https://osu.ppy.sh/beatmaps/96095",
+    "beatmap_md5": "5708816cf895b5d2cba44c1b5258bd87",
+    "local_map": {
+      "archive": "28796 seiya-murai feat.ALT - Sumidagawa Karenka.osz",
+      "difficulty": "seiya-murai feat.ALT - Sumidagawa Karenka (kiddly) [Extra].osu",
+      "inferred_beatmapset_id": 28796,
+      "path": "maps/96095.osu"
+    },
+    "player": {
+      "username": "qwr",
+      "id": null
+    },
+    "played_at": "2026-12-24T03:21:28Z",
+    "client": "20261217",
+    "mods": [
+      "HR"
+    ],
+    "score": 10125189,
+    "max_combo": 674,
+    "replay_sha256": "c4f8751a956aa889e5a88091da3bf8f25899a2625971bf6fe29375b4496624c4",
+    "label": {
+      "classification": "legitimate",
+      "source": "collector_or_trusted_player",
+      "confidence": "high",
+      "evidence_url": null
+    }
+  },
+  "8022574844": {
+    "score_url": "https://osu.ppy.sh/scores/8022574844",
+    "inventory_date": "2026-12-24",
+    "replay_path": "replays/solo-replay-osu_4445719_8022574844.osr",
+    "beatmap_id": 4445719,
+    "beatmap_url": "https://osu.ppy.sh/beatmaps/4445719",
+    "beatmap_md5": "1f9b8123d3c6cd848269d84e50019ee8",
+    "local_map": {
+      "archive": "2116958 Yamajet feat. Hiura Masako - Sunglow.osz",
+      "difficulty": "Yamajet feat. Hiura Masako - Sunglow (kxlman) [Radiant].osu",
+      "inferred_beatmapset_id": 2116958,
+      "path": "maps/4445719.osu"
+    },
+    "player": {
+      "username": "gilabot1",
+      "id": 39963238
+    },
+    "played_at": "2026-12-05T17:00:51Z",
+    "client": "2026.1117.0-lazer-windows",
+    "mods": [
+      "DT"
+    ],
+    "score": 786905,
+    "max_combo": 1022,
+    "replay_sha256": "c10de696ae390725049e149e9c4989f2e9595a0fbe595d6db9dbe7846affa77a",
+    "label": {
+      "classification": "suspected_cheating",
+      "source": "collector_folder",
+      "confidence": "unverified",
+      "evidence_url": null
+    },
+    "source": "collector",
+    "page_check": {
+      "date": "2026-12-24",
+      "http_status": 403,
+      "result": "browser_verification"
+    }
+  }
+}
