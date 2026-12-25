@@ -7,6 +7,8 @@
 - **Legitimate** plays were recorded by the collector or by players the collector knows are legitimate. The collector confirmed this for the group without specifying which applies to each play.
 - **Suspected cheating** reflects community or collector assessments. A report linked in `label_evidence_url` may concern the player generally. Use `notes` for score-specific observations.
 
+Use `suspected_cheat_type` for suspicions reported by the community or collector. Separate multiple values with spaces. Use `relax`, `aim_assist`, `timewarp`, `replay_stealing`, `key_macro` or `multiaccount`. The last value describes an account violation and does not imply gameplay automation. Use `unknown` for suspected or verified cheating when no type is reported. Leave legitimate plays blank. Keep heuristic findings separate from this field.
+
 Keep movement findings, account restrictions and score availability separate from labels. Record the acquisition date, original download URL, label source, supporting evidence and dated revisions when available. For the initial files, `inventory_date` records when they were catalogued. Their acquisition dates and download routes were unknown. Use osu! API v2 to check score details and record unusual results in `notes`, such as a replay that remains downloadable when the score lookup returns 404.
 
 The initial files follow `solo-replay-osu_<beatmap ID>_<score ID>.osr`. Both IDs come from filenames. The two lazer files also confirm their score IDs through embedded `online_id` values and supply client builds, user IDs and mods. The stable-style replay supplies a version number and legacy mod flags. Play times come from replay headers in UTC to the second.
@@ -25,6 +27,7 @@ Both the replay and the beatmap can be downloaded programmatically. Only the rep
    ```
 
 3. Check that the file’s MD5 matches the replay’s beatmap hash. Record the paths, URLs and hashes in `replays.csv`.
+4. Use osu! API v2 to record the beatmap’s `beatmapset.title`, `version` and unmodified `difficulty_rating` in `beatmapset_title`, `difficulty_name` and `star_rating`. Round `star_rating` to two decimal places. Round the score’s `pp` to the nearest whole number and leave it blank if unavailable.
 
 For [score 8138865524](https://osu.ppy.sh/scores/8138865524), the API replay was byte-for-byte identical to the manual download, and beatmap 111680 matched the replay’s MD5.
 
