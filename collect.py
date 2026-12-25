@@ -2,7 +2,6 @@
 import argparse
 import csv
 import hashlib
-import json
 import lzma
 import os
 import re
@@ -14,7 +13,8 @@ from tempfile import NamedTemporaryFile
 import requests
 from dotenv import dotenv_values
 from slider import Replay
-from slider.utils import consume_int, consume_long, consume_string
+
+from replay_metadata import score_metadata
 
 ROOT = Path(__file__).resolve().parent
 SITE = "https://osu.ppy.sh"
@@ -54,23 +54,10 @@ def replay_info(data, sid, score):
     replay = Replay.parse(data, retrieve_beatmap=False)
     if replay.mode.value != 0 or not replay.actions:
         raise ValueError("Expected a nonempty osu!standard replay")
-    buf = bytearray(data[5:])  # mode and version
-    for _ in range(3):
-        consume_string(buf)
-    del buf[:23]  # judgement counts, score, combo, perfect flag and mods
-    consume_string(buf)  # life bar
-    del buf[:8]  # timestamp
-    size = consume_int(buf)
-    del buf[:size]
-    legacy = consume_long(buf)
+    legacy, extra = score_metadata(data, replay.version)
     if score.get("legacy_score_id") and legacy not in (0, 2**64 - 1, score["legacy_score_id"]):
         raise ValueError("Legacy score ID mismatch")
-    extra = {}
     if replay.version >= 30000001:
-        size = consume_int(buf)
-        if not size or len(buf) < size:
-            raise ValueError("Missing lazer score metadata")
-        extra = json.loads(lzma.decompress(buf[:size]))
         if str(extra.get("online_id")) != sid:
             raise ValueError("Embedded score ID mismatch")
         if score.get("user_id") and extra.get("user_id") != score["user_id"]:

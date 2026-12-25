@@ -48,9 +48,11 @@ For [score 8138865524](https://osu.ppy.sh/scores/8138865524), the API replay was
 
 ## Heuristics for reviewing possible automation
 
-These are exploratory review criteria. Keep flags separate from provenance labels. Only the timing heuristic has a proposed replay-level cutoff. The scripts do not automatically classify plays.
+These are exploratory review criteria. Keep flags separate from provenance labels. Only unstable rate has a proposed replay-level cutoff. The scripts do not automatically classify plays.
 
 ### Extremely low unstable rate
+
+Unstable rate (UR) measures how much press timing varies around the player's average timing error. Lower values mean more consistent timing. A player who taps consistently early can have a low UR. A UR of 110 corresponds to a timing standard deviation of 11 real milliseconds.
 
 For this research, flag a replay as **blatant Relax cheating** when its **rate-adjusted unstable rate (UR) is strictly below 40**. A UR of exactly 40 does not trigger the flag.
 
@@ -70,6 +72,12 @@ For each successfully hit circle, divide the cursor's distance from the target c
 
 Report the fraction of successful circle hits close to 1, along with the count and total. Compare similar maps, mods and skill levels. Calibrate the edge band and the unusually high frequency against trusted plays. Check whether the cursor was entering or leaving the circle at the press to test the proposed mechanism.
 
+### Late presses as the cursor enters a circle
+
+Use matched circle presses inside or on the effective radius, with a recorded release and a preceding cursor sample. Divide the signed press error by the actual playback rate. Among presses **more than 15 real ms late**, count how often the cursor was outside the same circle at the preceding distinct timestamp. Report the count, total late presses and percentage. Check stacking and mods as for edge hits.
+
+This measures whether a late press coincides with the first recorded sample inside after an outside sample. The cursor may have crossed the boundary between samples. Inspect recording gaps and compare similar cursor speeds and sampling intervals before interpreting the result as evidence of Relax.
+
 ### Extremely straight jumps
 
 Look for repeated long jumps where the recorded cursor samples stay very close to the straight line between endpoints. Divide the maximum perpendicular deviation by jump length. Inspect jumps with enough distinct samples, exclude slider following and spinner movement, and check whether coordinate rounding explains horizontal or vertical paths.
@@ -83,6 +91,18 @@ For each hit, subtract the target center from the cursor position and divide bot
 Nearly identical hold durations across changing rhythms may indicate a key macro or DKMS use. Pair each press with the next release of the same key and measure elapsed time in real-world milliseconds. Analyze each key separately and keep circle taps separate from slider and spinner holds.
 
 Report the median hold duration, median absolute deviation and fraction of taps at the most common recorded duration. Check whether the pattern persists across tempos and note spacings. Timestamp rounding and input polling can make distinct holds appear identical.
+
+For matched circle presses inside or on the effective radius with a recorded release, count holds **within ±2 real ms of that button's median**, including the endpoints. Calculate each median separately within each replay, then sum the counts across buttons and divide by the total eligible holds. A high concentration can also occur with a key macro. Review late circle entries alongside hold durations when assessing Relax.
+
+#### Example from the three reported plays by who are
+
+| Score | Playback rate | Estimated UR | Holds within ±2 ms | Late presses with preceding sample outside |
+|---|---:|---:|---:|---:|
+| 7960181807 · NE PLACH' | 1× | 108.56 | 463/511 (90.6%) | 22/77 (28.6%) |
+| 8138921290 · prygay, dura! | 1.2× NC | 110.37 | 366/390 (93.8%) | 8/50 (16.0%) |
+| 8138836638 · Euphoria | 1× | 111.41 | 1,643/1,669 (98.4%) | 44/126 (34.9%) |
+
+The 11 legitimate-labeled replays in the initial comparison had 1,627/8,815 holds (18.5%) within the window and 5/799 late presses (0.6%) with a preceding sample outside. These pooled counts give more weight to longer plays. The maps and players differ, and this small sample motivated both measurements. Neither percentage has a validated cutoff. The reports remain unverified.
 
 ### Sudden changes in cursor direction
 
@@ -114,10 +134,11 @@ python -m unittest
 
 The default inputs are all osu!standard `.osr` files under `replays/`. Keep classifications in `replays.csv`. The analyzer ignores labels. You can specify files or folders with `python analyze.py folder replay.osr --top 10 --out review`.
 
-The analyzer matches replay MD5 headers against `.osu` files in `maps/` (override with `--maps DIR`). Without a match it still reports cursor movement. Timing uses default DT/NC, HT or normal rates from the replay flags. For a custom constant speed, use `--rate 1.2` with only replays played at that rate. Variable rates and custom difficulty settings are unsupported.
+The analyzer matches replay MD5 headers against `.osu` files in `maps/` (override with `--maps DIR`). Without a match it still reports cursor movement. Timing uses the embedded lazer speed for DT, NC, HT and DC when available and otherwise uses the default mod rates. Use `--rate 1.2` to override playback speed for all inputs in a run. Variable rates and custom difficulty settings are unsupported.
 
 - `reports/summary.csv` includes estimated rate-adjusted UR, counts of aligned circles in the outermost 5% of the radius and outside the radius, total sliders, matched releases, and the count and percentage at 0 or +1 map ms.
-- `reports/hits.csv` lists each circle and slider head, including unmatched objects. Signed errors use map milliseconds (negative means early). Hold durations use real milliseconds. Cursor offsets use playfield units and `radius_fraction` uses the effective circle radius.
+- For circles, the summary gives each button’s median hold time and sample count. `holds_within_2ms_pct` uses all eligible holds as its denominator. `late_entries_pct` uses only eligible presses more than 15 real ms late. The corresponding counts are `holds_within_2ms` out of `circle_holds` and `late_entries` out of `late_circles`. An empty denominator leaves the percentage blank.
+- `reports/hits.csv` lists each circle and slider head, including unmatched objects. Signed errors use map milliseconds (negative means early). Hold durations use real milliseconds. Cursor offsets use playfield units and `radius_fraction` uses the effective circle radius. For eligible circles, `hold_within_2ms` and `late_entry` are 1 for a match and 0 otherwise. A blank means the measurement does not apply. Inspect `previous_radius_fraction` and `previous_gap_real_ms` to assess how precisely the replay captured the crossing.
 - `*-sliders.png` compares press and release errors for the same sliders. `review_hits.py` uses the same parser for the timing and aim histograms.
 
 Press alignment requires mutually nearest timestamps within 50 map ms and excludes ties. For slider releases, require exactly one press within ±40 map ms and a recorded release of that same button. The end time includes repeats and rounds the full slider duration to the nearest millisecond. The percentage denominator is matched releases. Blank timing fields indicate missing data. These estimates do not reconstruct game judgements. Misses and extra presses can bias them.

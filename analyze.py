@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 from slider import Replay
 
+from replay_metadata import score_metadata
 from hit_timing import HIT_FIELDS, frames, load_map, plot_sliders, timing
 
 
@@ -113,8 +114,22 @@ def plot(path, t, xy, events):
     fig.savefig(path, dpi=145)
 
 
+def load_replay(path, rate=None):
+    data = path.read_bytes()
+    replay = Replay.parse(data, retrieve_beatmap=False)
+    if rate is None and replay.version >= 30000001:
+        _, extra = score_metadata(data, replay.version)
+        for mod in extra.get("mods", []):
+            if mod["acronym"] in ("DT", "NC", "HT", "DC"):
+                default = 1.5 if mod["acronym"] in ("DT", "NC") else 0.75
+                rate = float(mod.get("settings", {}).get("speed_change", default))
+                if not np.isfinite(rate) or rate <= 0:
+                    raise ValueError("Invalid replay playback rate")
+    return replay, rate
+
+
 def analyze(path, out, count, name, maps, rate=None):
-    replay = Replay.from_path(path, retrieve_beatmap=False)
+    replay, rate = load_replay(path, rate)
     if replay.mode.value != 0:
         raise ValueError("Only osu!standard supported")
     actions = frames(replay)
@@ -181,6 +196,8 @@ def main():
         detail = "no matching beatmap"
         if summary["map_path"]:
             detail = f"slider releases at 0/+1 ms {summary['releases_0_1ms']}/{summary['releases_matched']}"
+            detail += (f", holds within ±2 ms {summary['holds_within_2ms']}/{summary['circle_holds']}"
+                       f", late entries {summary['late_entries']}/{summary['late_circles']}")
             if summary['estimated_ur'] is not None:
                 detail += f", estimated UR {summary['estimated_ur']:.2f}"
         print(f"{path}  p99 speed {summary['speed_p99']:.0f} units/s, {len(found)} review windows, {detail}")

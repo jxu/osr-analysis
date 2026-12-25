@@ -27,6 +27,7 @@ class Press:
     button: int
     position: tuple
     end: int | None = None
+    previous: tuple | None = None
 
 
 def button_presses(actions):
@@ -34,13 +35,18 @@ def button_presses(actions):
     # Preserve frame order even when several transitions share a timestamp.
     active = {}
     presses = []
+    last = previous = None
     for frame in actions:
         ms = round(frame.offset.total_seconds() * 1000)
         if ms < 0 or tuple(frame.position) == (256, -500):
             continue
+        # Keep the last sample at the preceding distinct timestamp.
+        if last is not None and ms != last[0]:
+            previous = last
+        last = (ms, frame.position)
         for button, down in enumerate((frame.key1, frame.key2), 1):
             if down and button not in active:
-                active[button] = Press(ms, button, frame.position)
+                active[button] = Press(ms, button, frame.position, previous=previous)
                 presses.append(active[button])
             elif not down and button in active:
                 active.pop(button).end = ms
@@ -61,7 +67,8 @@ def nearest(times, ms):
 
 
 HIT_FIELDS = ['kind', 'start_ms', 'end_ms', 'button', 'press_error_ms', 'dx', 'dy',
-              'radius_fraction', 'hold_real_ms', 'release_error_ms']
+              'radius_fraction', 'hold_real_ms', 'release_error_ms', 'hold_within_2ms',
+              'previous_radius_fraction', 'previous_gap_real_ms', 'late_entry']
 
 
 def align(objects, presses, radius, rate):
@@ -82,10 +89,38 @@ def align(objects, presses, radius, rate):
                        radius_fraction=np.hypot(dx, dy) / radius)
             if p.end is not None:
                 row['hold_real_ms'] = (p.end - p.start) / rate
+                if not slider and p.previous is not None and row['radius_fraction'] <= 1:
+                    prev_ms, position = p.previous
+                    row['previous_radius_fraction'] = np.linalg.norm(np.subtract(position, obj.position)) / radius
+                    row['previous_gap_real_ms'] = (p.start - prev_ms) / rate
+                    if row['press_error_ms'] > 15 * rate:
+                        row['late_entry'] = int(row['previous_radius_fraction'] > 1)
                 # Use a stricter window for attributing a release to a slider.
                 if slider and bisect_right(clicks, ms+40) - bisect_left(clicks, ms-40) == 1:
                     row['release_error_ms'] = p.end - row['end_ms']
         yield row
+
+
+def circle_metrics(hits):
+    """Annotate eligible circles and pool counts after computing per-button medians."""
+    circles = [h for h in hits if h['kind'] == 'circle' and 'hold_real_ms' in h
+               and h['radius_fraction'] <= 1]
+    result = {}
+    for button in (1, 2):
+        group = [h for h in circles if h['button'] == button]
+        median = np.median([h['hold_real_ms'] for h in group]) if group else None
+        result[f'button{button}_median_hold_ms'] = median
+        result[f'button{button}_holds'] = len(group)
+        for h in group:
+            # Allow floating-point noise at the inclusive boundary after rate conversion.
+            h['hold_within_2ms'] = int(abs(h['hold_real_ms'] - median) <= 2 + 1e-9)
+    close = sum(h['hold_within_2ms'] for h in circles)
+    late = [h['late_entry'] for h in circles if 'late_entry' in h]
+    result.update(circle_holds=len(circles), holds_within_2ms=close,
+                  holds_within_2ms_pct=100 * close / len(circles) if circles else None,
+                  late_circles=len(late), late_entries=sum(late),
+                  late_entries_pct=100 * sum(late) / len(late) if late else None)
+    return result
 
 
 def timing(replay, beatmap, rate=None):
@@ -107,6 +142,7 @@ def timing(replay, beatmap, rate=None):
         sliders=sum(h['kind'] == 'slider' for h in hits), releases_matched=len(releases),
         releases_0_1ms=close, releases_0_1ms_pct=100 * close / len(releases) if releases else None,
     )
+    summary.update(circle_metrics(hits))
     return summary, hits
 
 

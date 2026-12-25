@@ -5,7 +5,8 @@ from types import SimpleNamespace
 
 from slider import Replay
 
-from hit_timing import Press, align, button_presses, frames, load_map, timing
+from analyze import load_replay
+from hit_timing import Press, align, button_presses, circle_metrics, frames, load_map, timing
 
 
 def frame(ms, first=False, second=False):
@@ -70,3 +71,54 @@ class TestTiming(unittest.TestCase):
                     faster, _ = timing(replay, beatmap, rate=1.5)
                     self.assertAlmostEqual(faster['estimated_ur'], summary['estimated_ur'] / 1.5)
                     self.assertEqual(faster['releases_0_1ms'], close)
+
+
+class TestCircleMetrics(unittest.TestCase):
+    def test_medians_by_button_and_inclusive_boundary(self):
+        hits = [dict(kind='circle', radius_fraction=1, button=b, hold_real_ms=ms)
+                for b, ms in [(1, 68), (1, 70), (1, 72), (2, 90), (2, 90), (2, 93)]]
+        excluded = [dict(kind='circle', radius_fraction=1.01, button=1, hold_real_ms=1),
+                    dict(kind='circle', radius_fraction=0.5, button=1),
+                    dict(kind='slider', radius_fraction=0.5, button=2, hold_real_ms=300)]
+        metrics = circle_metrics(hits + excluded)
+        self.assertEqual(metrics['button1_median_hold_ms'], 70)
+        self.assertEqual(metrics['button2_median_hold_ms'], 90)
+        self.assertEqual(metrics['circle_holds'], 6)
+        self.assertEqual(metrics['holds_within_2ms'], 5)
+        self.assertAlmostEqual(metrics['holds_within_2ms_pct'], 500 / 6)
+        self.assertTrue(all('hold_within_2ms' not in h for h in excluded))
+        self.assertIsNone(metrics['late_entries_pct'])
+        self.assertIsNone(circle_metrics([])['holds_within_2ms_pct'])
+
+    def test_previous_distinct_sample_and_late_boundary(self):
+        obj = SimpleNamespace(time=timedelta(milliseconds=100), position=(20, 10))
+        for ms, x, expected in [(118, 31, None), (119, 30, 0), (119, 31, 1)]:
+            prev = frame(110)
+            prev.position = (x, 10)
+            actions = [frame(110), prev, frame(ms), frame(ms, True), frame(150)]
+            hit, = align([obj], button_presses(actions), 10, 1.2)
+            self.assertEqual(hit.get('late_entry'), expected)
+            self.assertAlmostEqual(hit['previous_gap_real_ms'], (ms - 110) / 1.2)
+        no_previous, = align([obj], [Press(120, 1, (20, 10), 151)], 10, 1)
+        self.assertNotIn('late_entry', no_previous)
+
+    def test_reported_plays_and_custom_nightcore(self):
+        for bid, sid, holds, close, late, entries in [
+            (4691635, 7960181807, 511, 463, 77, 22),
+            (5450973, 8138921290, 390, 366, 50, 8),
+            (1861487, 8138836638, 1669, 1643, 126, 44),
+        ]:
+            with self.subTest(score=sid):
+                path = Path(f'replays/solo-replay-osu_{bid}_{sid}.osr')
+                replay, rate = load_replay(path)
+                metrics, hits = timing(replay, load_map(Path(f'maps/{bid}.osu'), replay), rate)
+                self.assertEqual(metrics['circle_holds'], holds)
+                self.assertEqual(metrics['holds_within_2ms'], close)
+                self.assertEqual(metrics['late_circles'], late)
+                self.assertEqual(metrics['late_entries'], entries)
+                self.assertAlmostEqual(metrics['late_entries_pct'], 100 * entries / late)
+                self.assertEqual(sum(h.get('late_entry', 0) for h in hits), entries)
+                if bid == 5450973:
+                    self.assertEqual(rate, 1.2)
+                    self.assertAlmostEqual(metrics['estimated_ur'], 110.37, places=2)
+                    self.assertEqual(load_replay(path, 1.5)[1], 1.5)
