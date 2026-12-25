@@ -41,6 +41,47 @@ def length(v):
     return np.linalg.norm(v, axis=-1)
 
 
+CENTER_FIELDS = [
+    'file', 'group', 'targets', 'matched', 'radius_units', 'p50_units', 'p95_units',
+    'p50_radius', 'p95_radius', 'within_40pct_radius', 'within_1_unit', 'triples',
+    'median_before_gap_real_ms', 'median_after_gap_real_ms', 'median_before_units',
+    'median_press_units', 'median_after_units',
+]
+
+
+def centering(hits, t, xy, radius, rate):
+    """Compare the recorded press to neighboring samples of the same target."""
+    for group in ('circle', 'slider', 'stream', 'jump'):
+        targets = [h for h in hits if h['kind'] == group or h.get('pattern') == group]
+        matched = [h for h in targets if 'button' in h]
+        distances = np.array([np.hypot(h['dx'], h['dy']) for h in matched])
+        fractions = distances / radius
+        # Only use unambiguous press positions and continuous samples on both sides.
+        triples = []
+        for h in matched:
+            ms = h['start_ms'] + h['press_error_ms']
+            i = np.searchsorted(t, ms)
+            if i == 0 or i >= len(t)-1 or t[i] != ms:
+                continue
+            before, after = ms - t[i-1], t[i+1] - ms
+            if max(before, after) > 40 or h['duplicate_press_ms']:
+                continue
+            center = xy[i] - (h['dx'], h['dy'])
+            triples.append([before / rate, after / rate, *length(xy[i-1:i+2] - center)])
+        medians = np.median(triples, axis=0) if triples else [None] * 5
+        n = len(matched)
+        yield dict(group=group, targets=len(targets), matched=n, radius_units=radius,
+                   p50_units=np.median(distances) if n else None,
+                   p95_units=np.percentile(distances, 95) if n else None,
+                   p50_radius=np.median(fractions) if n else None,
+                   p95_radius=np.percentile(fractions, 95) if n else None,
+                   within_40pct_radius=int(sum(fractions <= .4)),
+                   within_1_unit=int(sum(distances <= 1)),
+                   triples=len(triples), median_before_gap_real_ms=medians[0],
+                   median_after_gap_real_ms=medians[1], median_before_units=medians[2],
+                   median_press_units=medians[3], median_after_units=medians[4])
+
+
 def measure(t, xy):
     # Evaluate on a common clock. Never interpolate across a recording gap.
     centers = np.arange(t[0] + 75, t[-1] - 74, 10)
@@ -135,7 +176,7 @@ def load_replay(path, rate=None):
     return replay, rate
 
 
-def analyze(path, out, count, name, maps, rate=None):
+def analyze(path, out, count, name, maps, rate=None, centers=None):
     replay, rate = load_replay(path, rate)
     if replay.mode.value != 0:
         raise ValueError("Only osu!standard supported")
@@ -170,6 +211,9 @@ def analyze(path, out, count, name, maps, rate=None):
     if map_path:
         metrics, hits = timing(replay, load_map(map_path, replay), rate)
         summary.update(metrics)
+        if centers is not None:
+            groups = centering(hits, t, xy, metrics['radius_units'], metrics['rate'])
+            centers.extend(dict(file=str(path), **row) for row in groups)
         plot_sliders(out / (name + "-sliders.png"), hits)
     return summary, [dict(file=str(path), **event) for event in events], hits
 
@@ -217,11 +261,12 @@ def main():
         parser.error("Provide replay files and a positive --top")
     args.out.mkdir(parents=True, exist_ok=True)
     summaries, events, hits, spacing = [], [], [], []
+    centers = []
     for number, path in enumerate(files, 1):
         name = path.stem
         if sum(p.stem == name for p in files) > 1:
             name = f"{number}-{name}"
-        summary, found, aligned = analyze(path, args.out, args.top, name, maps, args.rate)
+        summary, found, aligned = analyze(path, args.out, args.top, name, maps, args.rate, centers)
         hits.extend(dict(file=str(path), **h) for h in aligned)
         summaries.append(summary)
         events.extend(found)
@@ -239,6 +284,7 @@ def main():
         print(f"{path}  p99 speed {summary['speed_p99']:.0f} units/s, {len(found)} review windows, {detail}")
     fields = list(dict.fromkeys(key for summary in summaries for key in summary))
     write_csv(args.out / "summary.csv", summaries, fields)
+    write_csv(args.out / "centering.csv", centers, CENTER_FIELDS)
     write_csv(args.out / "history.csv", history(summaries), HISTORY_FIELDS)
     write_csv(args.out / "hold_spacing.csv", spacing,
               ["file", "next_gap_real_ms", "holds", "mean_ms", "median_ms", "std_ms"])

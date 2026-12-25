@@ -66,6 +66,10 @@ For example, score 8143737514 had 145 of 162 releases in this window (89.5%) wit
 
 Also measure releases **within ±2 map ms**, including both endpoints, on the same matched sliders. This wider window captures small early and late offsets. For comparison, three legitimate-labeled No Mod lazer plays (8138960058, 8145463656 and 8145428541) had 30 of 1,583 releases in this window across different maps.
 
+#### Releases clustered at a nonzero offset
+
+A tight cluster can fall entirely outside the end-time window. Compute the median signed release error in map ms for each replay, then count releases within ±2 map ms of that median. Use the same matched releases as above. Check the median alongside the concentration and compare sliders of different lengths. A consistent offset alone can reflect client timing or technique.
+
 ### Frequent edge hits
 
 An edge hit is a successful hit with the cursor just inside the circle boundary at the moment of judgement. Humans occasionally hit the edge. The hypothesis is that Relax can produce many more edge hits by triggering a press as soon as the cursor enters a hittable circle.
@@ -93,6 +97,14 @@ Look for repeated long jumps where the recorded cursor samples stay very close t
 ### Repeated hits at the same relative position
 
 For each hit, subtract the target center from the cursor position and divide both signed offsets by the effective radius. Look for a tight cluster around one point across many targets, including points away from center. Preserve both coordinates because hits at the same distance can fall on opposite sides of a circle. Check whether the cluster persists across different approach directions.
+
+### Unusually centered presses
+
+Compare the median and 95th percentile of distance from the stacked, mod-adjusted target center. Keep both playfield units and fractions of the effective radius. Compare circles and slider heads separately. Check streams and jumps to see whether the result depends on pattern type. A high proportion within 40% of the radius or within one playfield unit warrants a closer look at the full distribution and sample size. These exploratory bands came from the Bobrov plays.
+
+Use all mutually matched starts including outside presses. Check coverage against all targets. To test sensitivity to sampling, compare distance to the same target one recorded timestamp before, at and one after each press. Skip duplicate press timestamps, missing neighbors and gaps over 40 map ms for this comparison. The neighboring timestamps can be unevenly spaced. Check their median real-time gaps. Review signed offsets in `hits.csv` for a persistent directional bias.
+
+In the three originally reported Bobrov scores (8105577117, 8105604076 and 8105640234), 259 of 265 slider heads were within one playfield unit. Two additional scores (8086565335 and 8105715387) had 221 of 224 within the same band. All 489 releases across the five plays were 24–28 map ms late. The 14 legitimate-labeled replays available for comparison had 35 of 5,719 slider heads within one unit and 470 of 5,633 releases within ±2 map ms of their respective medians. These are pooled counts from different maps and players. The examples motivate review and cannot establish a validated threshold or identify specific software.
 
 ### Extremely consistent key hold times
 
@@ -181,6 +193,8 @@ The default inputs are all osu!standard `.osr` files under `replays/`. Keep clas
 The analyzer matches replay MD5 headers against `.osu` files in `maps/` (override with `--maps DIR`). Without a match it still reports cursor movement. Timing uses the embedded lazer speed for DT, NC, HT and DC when available and otherwise uses the default mod rates. Use `--rate 1.2` to override playback speed for all inputs in a run. Variable rates and custom difficulty settings are unsupported.
 
 - `reports/summary.csv` includes estimated rate-adjusted UR, counts of aligned circles in the outermost 5% of the radius and outside the radius, total sliders, matched releases, and counts and percentages at 0 or +1 and within ±2 map ms. It also includes hold percentiles, estimated entry delays and separate stream and jump metrics.
+- `reports/centering.csv` gives counts, distance percentiles and adjacent-sample medians for circles, slider heads, streams and jumps. The latter two groups are subsets of circles. Use `matched` for the two concentration counts and `triples` for the adjacent-sample comparison.
+- `release_median_map_ms`, `releases_near_median` and `releases_near_median_pct` in the summary measure release concentration around each replay’s median offset.
 - `reports/hold_spacing.csv` gives the count, mean, median and population standard deviation of circle holds by next-object interval in real ms. Brackets include the endpoint and parentheses exclude it. Spread requires at least two holds.
 - `reports/history.csv` lists the available plays per player with sample sizes and changes since the preceding play.
 - For circles, the summary gives each button’s median hold time and sample count. `holds_within_2ms_pct` uses all eligible holds as its denominator. `late_entries_pct` uses only eligible presses more than 15 real ms late. The corresponding counts are `holds_within_2ms` out of `circle_holds` and `late_entries` out of `late_circles`. An empty denominator leaves the percentage blank.

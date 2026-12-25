@@ -3,6 +3,7 @@ from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 from slider import Replay, Spinner
 
 from analyze import load_replay
@@ -187,3 +188,13 @@ class TestReviewMetrics(unittest.TestCase):
                 self.assertEqual(metrics['entry_crossings'], crossings)
                 self.assertEqual(metrics['entry_within_2ms'], prompt)
                 self.assertAlmostEqual(metrics['entry_delay_mean_ms'], mean, places=4)
+
+    def test_shifted_slider_releases(self):
+        replay, rate = load_replay(Path('replays/solo-replay-osu_4418212_8105640234.osr'))
+        summary, hits = timing(replay, load_map(Path('maps/4418212.osu'), replay), rate)
+        self.assertEqual(summary['releases_within_2ms'], 0)
+        self.assertEqual(summary['release_median_map_ms'], 26)
+        self.assertEqual(summary['releases_near_median'], 45)
+        self.assertEqual(summary['releases_near_median_pct'], 100)
+        self.assertEqual(sum(np.hypot(h['dx'], h['dy']) <= 1 for h in hits
+                             if h['kind'] == 'slider' and 'button' in h), 45)

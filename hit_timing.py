@@ -72,7 +72,7 @@ HIT_FIELDS = ['kind', 'start_ms', 'end_ms', 'button', 'press_error_ms', 'dx', 'd
               'radius_fraction', 'hold_real_ms', 'release_error_ms', 'hold_within_2ms',
               'previous_radius_fraction', 'previous_gap_real_ms', 'late_entry',
               'entry_after_start_real_ms', 'entry_delay_real_ms', 'entry_gap_map_ms',
-              'next_gap_real_ms', 'pattern', 'inside_300_window']
+              'next_gap_real_ms', 'pattern', 'inside_300_window', 'duplicate_press_ms']
 
 
 def trace_entry(row, p, actions, center, radius, rate):
@@ -116,6 +116,10 @@ def align(objects, presses, radius, rate, actions=None):
         j = nearest(clicks, ms)
         if j is not None and abs(clicks[j] - ms) <= 50 and nearest(starts, clicks[j]) == i:
             p = presses[j]
+            if actions is not None:
+                row['duplicate_press_ms'] = int(any(
+                    0 <= k < len(actions) and actions[k].offset == actions[p.frame_index].offset
+                    for k in (p.frame_index - 1, p.frame_index + 1)))
             dx, dy = np.subtract(p.position, obj.position)
             row.update(button=p.button, press_error_ms=p.start-ms, dx=dx, dy=dy,
                        radius_fraction=np.hypot(dx, dy) / radius)
@@ -248,7 +252,12 @@ def timing(replay, beatmap, rate=None):
     circles = [h['radius_fraction'] for h in hits if h['kind'] == 'circle' and 'button' in h]
     close = sum(e in (0, 1) for e in releases)
     near = sum(abs(e) <= 2 for e in releases)
+    release_median = np.median(releases) if releases else None
+    clustered = sum(abs(e - release_median) <= 2 for e in releases)
     summary = dict(
+        radius_units=radius, release_median_map_ms=release_median,
+        releases_near_median=clustered,
+        releases_near_median_pct=100 * clustered / len(releases) if releases else None,
         rate=rate, targets=len(hits), presses=len(presses), matched=len(errors),
         estimated_ur=10 * np.std(errors) / rate if len(errors) >= 2 else None,
         circles_matched=len(circles), circles_edge=sum(0.95 <= d <= 1 for d in circles),
