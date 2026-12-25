@@ -2,10 +2,11 @@
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 import hashlib
+from math import ceil, dist, sqrt
 
 import numpy as np
 from slider import Beatmap, Slider, Spinner
-from slider.mod import circle_radius
+from slider.mod import circle_radius, od_to_ms
 
 
 def frames(replay):
@@ -28,6 +29,7 @@ class Press:
     position: tuple
     end: int | None = None
     previous: tuple | None = None
+    frame_index: int | None = None
 
 
 def button_presses(actions):
@@ -36,7 +38,7 @@ def button_presses(actions):
     active = {}
     presses = []
     last = previous = None
-    for frame in actions:
+    for index, frame in enumerate(actions):
         ms = round(frame.offset.total_seconds() * 1000)
         if ms < 0 or tuple(frame.position) == (256, -500):
             continue
@@ -46,7 +48,7 @@ def button_presses(actions):
         last = (ms, frame.position)
         for button, down in enumerate((frame.key1, frame.key2), 1):
             if down and button not in active:
-                active[button] = Press(ms, button, frame.position, previous=previous)
+                active[button] = Press(ms, button, frame.position, previous=previous, frame_index=index)
                 presses.append(active[button])
             elif not down and button in active:
                 active.pop(button).end = ms
@@ -68,10 +70,40 @@ def nearest(times, ms):
 
 HIT_FIELDS = ['kind', 'start_ms', 'end_ms', 'button', 'press_error_ms', 'dx', 'dy',
               'radius_fraction', 'hold_real_ms', 'release_error_ms', 'hold_within_2ms',
-              'previous_radius_fraction', 'previous_gap_real_ms', 'late_entry']
+              'previous_radius_fraction', 'previous_gap_real_ms', 'late_entry',
+              'entry_after_start_real_ms', 'entry_delay_real_ms', 'entry_gap_map_ms',
+              'next_gap_real_ms', 'pattern', 'inside_300_window']
 
 
-def align(objects, presses, radius, rate):
+def trace_entry(row, p, actions, center, radius, rate):
+    """Trace the final continuous visit to the circle back from the press frame."""
+    end, inside = p.start, p.position
+    for index in range(p.frame_index - 1, -1, -1):
+        frame = actions[index]
+        start = round(frame.offset.total_seconds() * 1000)
+        gap = end - start
+        if start < 0 or tuple(frame.position) == (256, -500) or not 0 <= gap <= 40:
+            return
+        if dist(frame.position, center) > radius:
+            if not gap:
+                return
+            # Solve |inside - center + u * (outside - inside)| = radius.
+            v = np.subtract(frame.position, inside)
+            q = np.subtract(inside, center)
+            a, b = v @ v, q @ v
+            u = (sqrt(max(0, b*b + a*(radius**2 - q @ q))) - b) / a
+            crossing = end - gap * u
+            if crossing > row['start_ms']:
+                row.update(entry_after_start_real_ms=(crossing - row['start_ms']) / rate,
+                           entry_delay_real_ms=(p.start - crossing) / rate,
+                           entry_gap_map_ms=gap)
+            return
+        if start <= row['start_ms']:
+            return
+        end, inside = start, frame.position
+
+
+def align(objects, presses, radius, rate, actions=None):
     targets = [o for o in objects if not isinstance(o, Spinner)]
     starts = [round(o.time.total_seconds() * 1000) for o in targets]
     clicks = [p.start for p in presses]
@@ -93,6 +125,8 @@ def align(objects, presses, radius, rate):
                     prev_ms, position = p.previous
                     row['previous_radius_fraction'] = np.linalg.norm(np.subtract(position, obj.position)) / radius
                     row['previous_gap_real_ms'] = (p.start - prev_ms) / rate
+                    if actions is not None and row['press_error_ms'] > 0:
+                        trace_entry(row, p, actions, obj.position, radius, rate)
                     if row['press_error_ms'] > 15 * rate:
                         row['late_entry'] = int(row['previous_radius_fraction'] > 1)
                 # Use a stricter window for attributing a release to a slider.
@@ -120,29 +154,111 @@ def circle_metrics(hits):
                   holds_within_2ms_pct=100 * close / len(circles) if circles else None,
                   late_circles=len(late), late_entries=sum(late),
                   late_entries_pct=100 * sum(late) / len(late) if late else None)
+    holds = sorted(h['hold_real_ms'] for h in circles)
+    below = sum(ms < 41 for ms in holds)
+    above = sum(ms > 92 for ms in holds)
+    within = len(holds) - below - above
+    result.update(holds_below_41ms=below, holds_above_92ms=above, holds_41_92ms=within,
+                  holds_41_92ms_pct=100 * within / len(holds) if holds else None)
+    for pct in (0, 5, 50, 95, 100):
+        result[f'hold_p{pct}_ms'] = np.percentile(holds, pct) if holds else None
+    # Shortest observed interval covering at least 99% of eligible holds.
+    width = ceil(.99 * len(holds)) - 1
+    best = min(range(len(holds) - width), key=lambda i: holds[i+width] - holds[i]) if holds else None
+    result['hold_99_low_ms'] = holds[best] if holds else None
+    result['hold_99_high_ms'] = holds[best+width] if holds else None
+    delays = [h['entry_delay_real_ms'] for h in circles if 'entry_delay_real_ms' in h]
+    prompt = sum(d <= 2 + 1e-9 for d in delays)
+    result.update(entry_crossings=len(delays), entry_within_2ms=prompt,
+                  entry_within_2ms_pct=100 * prompt / len(delays) if delays else None,
+                  entry_delay_mean_ms=np.mean(delays) if delays else None,
+                  entry_delay_median_ms=np.median(delays) if delays else None)
     return result
+
+
+def pattern_metrics(objects, hits, radius, rate, window):
+    """Group by map geometry before inspecting presses. Spinners have no hit row."""
+    rows = iter(hits)
+    aligned = [None if isinstance(o, Spinner) else next(rows) for o in objects]
+    run = []
+    for i, h in enumerate(aligned):
+        if h is None or h['kind'] != 'circle':
+            run = []
+            continue
+        if i + 1 < len(aligned) and aligned[i+1] is not None:
+            h['next_gap_real_ms'] = (aligned[i+1]['start_ms'] - h['start_ms']) / rate
+        if run:
+            gap = run[-1]['next_gap_real_ms']
+            span = dist(objects[i-1].position, objects[i].position) / radius
+            if 0 < gap <= 200 and span >= 4:
+                h['pattern'] = 'jump'
+            if not (0 < gap <= 100 and span <= 3):
+                run = []
+        run.append(h)
+        if len(run) == 8:
+            for member in run:
+                member['pattern'] = 'stream'
+        elif len(run) > 8:
+            h['pattern'] = 'stream'
+        if 'button' in h:
+            h['inside_300_window'] = int(h['radius_fraction'] <= 1 and abs(h['press_error_ms']) <= window)
+
+    result = {}
+    for kind in ('stream', 'jump'):
+        group = [h for h in hits if h.get('pattern') == kind]
+        matched = [h for h in group if 'button' in h]
+        inside = [h for h in matched if h['radius_fraction'] <= 1]
+        top = sum(h['inside_300_window'] for h in matched)
+        errors = [h['press_error_ms'] for h in inside]
+        stats = dict(targets=len(group), matched=len(matched), inside=len(inside),
+                     inside_300=top, inside_300_pct=100 * top / len(group) if group else None,
+                     mean_radius_fraction=np.mean([h['radius_fraction'] for h in matched]) if matched else None,
+                     estimated_ur=10 * np.std(errors) / rate if len(errors) >= 2 else None)
+        result.update({f'{kind}_{key}': value for key, value in stats.items()})
+    return result
+
+
+def hold_spacing(hits):
+    groups = [[] for _ in range(7)]
+    for h in hits:
+        gap = h.get('next_gap_real_ms')
+        if gap is None or gap <= 0 or 'hold_within_2ms' not in h:
+            continue
+        index = bisect_right([75, 150, 200, 250, 300], gap) if gap <= 400 else 6
+        groups[index].append(h['hold_real_ms'])
+    for label, values in zip(('(0,75)', '[75,150)', '[150,200)', '[200,250)',
+                              '[250,300)', '[300,400]', '(400,inf)'), groups):
+        yield dict(next_gap_real_ms=label, holds=len(values),
+                   mean_ms=np.mean(values) if values else None,
+                   median_ms=np.median(values) if values else None,
+                   std_ms=np.std(values) if len(values) >= 2 else None)
 
 
 def timing(replay, beatmap, rate=None):
     if rate is None:
         rate = 1.5 if replay.double_time or replay.nightcore else 0.75 if replay.half_time else 1
     mods = dict(hard_rock=replay.hard_rock, easy=replay.easy)
-    presses = button_presses(frames(replay))
+    actions = frames(replay)
+    presses = button_presses(actions)
     radius = circle_radius(beatmap.cs(**mods))
-    hits = list(align(beatmap.hit_objects(**mods), presses, radius, rate))
+    objects = beatmap.hit_objects(**mods)
+    hits = list(align(objects, presses, radius, rate, actions))
     errors = [h['press_error_ms'] for h in hits if 'press_error_ms' in h]
     releases = [h['release_error_ms'] for h in hits if 'release_error_ms' in h]
     circles = [h['radius_fraction'] for h in hits if h['kind'] == 'circle' and 'button' in h]
     close = sum(e in (0, 1) for e in releases)
+    near = sum(abs(e) <= 2 for e in releases)
     summary = dict(
         rate=rate, targets=len(hits), presses=len(presses), matched=len(errors),
         estimated_ur=10 * np.std(errors) / rate if len(errors) >= 2 else None,
         circles_matched=len(circles), circles_edge=sum(0.95 <= d <= 1 for d in circles),
         circles_outside=sum(d > 1 for d in circles),
         sliders=sum(h['kind'] == 'slider' for h in hits), releases_matched=len(releases),
+        releases_within_2ms=near, releases_within_2ms_pct=100 * near / len(releases) if releases else None,
         releases_0_1ms=close, releases_0_1ms_pct=100 * close / len(releases) if releases else None,
     )
     summary.update(circle_metrics(hits))
+    summary.update(pattern_metrics(objects, hits, radius, rate, od_to_ms(beatmap.od(**mods)).hit_300))
     return summary, hits
 
 
@@ -163,7 +279,8 @@ def plot_sliders(path, hits):
         close = sum(e in (0, 1) for e in errors)
         ax.axhline(0, color='#778899', lw=.8)
         ax.scatter([h['start_ms']/1000 for h in sliders], errors, s=14, color=color, alpha=.75)
-        ax.set(title=f'{title}\n{close} of {len(errors)} at 0 or +1 ms', xlabel='Map time (seconds)')
+        near = sum(abs(e) <= 2 for e in errors)
+        ax.set(title=f'{title}\n{close}/{len(errors)} at 0 or +1 ms · {near}/{len(errors)} within ±2 ms', xlabel='Map time (seconds)')
         ax.grid(alpha=.15)
     axes[0].set_ylabel('Timing error (map ms) · negative = early')
     fig.suptitle(path.stem)

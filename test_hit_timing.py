@@ -3,10 +3,11 @@ from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
-from slider import Replay
+from slider import Replay, Spinner
 
 from analyze import load_replay
-from hit_timing import Press, align, button_presses, circle_metrics, frames, load_map, timing
+from hit_timing import (Press, align, button_presses, circle_metrics, frames, hold_spacing,
+                        load_map, pattern_metrics, timing)
 
 
 def frame(ms, first=False, second=False):
@@ -122,3 +123,67 @@ class TestCircleMetrics(unittest.TestCase):
                     self.assertEqual(rate, 1.2)
                     self.assertAlmostEqual(metrics['estimated_ur'], 110.37, places=2)
                     self.assertEqual(load_replay(path, 1.5)[1], 1.5)
+
+
+class TestReviewMetrics(unittest.TestCase):
+    def test_last_entry_and_sampling_limits(self):
+        obj = SimpleNamespace(time=timedelta(milliseconds=100), position=(20, 10))
+
+        def measure(samples):
+            actions = []
+            for t, x in samples:
+                f = frame(t)
+                f.position = (x, 10)
+                actions.append(f)
+            actions.extend([frame(130, True), frame(180)])
+            hit, = align([obj], button_presses(actions), 10, 2, actions)
+            return hit
+
+        hit = measure([(100, 40), (105, 20), (110, 40), (120, 20), (120, 20)])
+        self.assertEqual(hit['entry_after_start_real_ms'], 7.5)
+        self.assertEqual(hit['entry_delay_real_ms'], 7.5)
+        self.assertEqual(hit['entry_gap_map_ms'], 10)
+        for samples in ([(90, 40), (110, 20)], [(89, 40)], [(130, 40)], [(110, 20)]):
+            self.assertNotIn('entry_delay_real_ms', measure(samples))
+
+    def test_hold_bounds_and_spacing(self):
+        hits = [dict(kind='circle', button=1, radius_fraction=1, hold_real_ms=ms,
+                     next_gap_real_ms=gap) for ms, gap in [(40, 150), (41, 199), (92, 400), (93, 401)]]
+        metrics = circle_metrics(hits)
+        self.assertEqual(metrics['holds_41_92ms_pct'], 50)
+        self.assertEqual(metrics['holds_below_41ms'], 1)
+        self.assertEqual(metrics['holds_above_92ms'], 1)
+        self.assertEqual(metrics['hold_99_low_ms'], 40)
+        groups = list(hold_spacing(hits))
+        self.assertEqual([g['holds'] for g in groups], [0, 0, 2, 0, 0, 1, 1])
+        self.assertEqual(groups[2]['median_ms'], 40.5)
+        self.assertIsNone(groups[0]['mean_ms'])
+
+    def test_patterns_do_not_bridge_spinners(self):
+        objects = [SimpleNamespace(position=(x, 0)) for x in [0]*8 + [40] + [40]*7]
+        hits = [dict(kind='circle', start_ms=i*150) for i in range(len(objects))]
+        objects.insert(9, Spinner.__new__(Spinner))
+        hits[0].update(button=1, radius_fraction=1, press_error_ms=-20)
+        hits[1].update(button=2, radius_fraction=1.01, press_error_ms=0)
+        result = pattern_metrics(objects, hits, 10, 1.5, 20)
+        self.assertEqual(result['stream_targets'], 8)
+        self.assertEqual(result['stream_matched'], 2)
+        self.assertEqual(result['stream_inside_300_pct'], 12.5)
+        self.assertIsNone(result['stream_estimated_ur'])
+        self.assertEqual(result['jump_targets'], 1)
+        self.assertEqual(hits[0]['next_gap_real_ms'], 100)
+        self.assertNotIn('next_gap_real_ms', hits[8])
+
+    def test_avery_samples(self):
+        for bid, sid, releases, holds, crossings, prompt, mean in [
+            (252238, 8073759401, 693, 1025, 49, 40, 1.4897),
+            (2502889, 8087169284, 386, 1049, 40, 34, 2.0827),
+        ]:
+            with self.subTest(score=sid):
+                replay, rate = load_replay(Path(f'replays/solo-replay-osu_{bid}_{sid}.osr'))
+                metrics, _ = timing(replay, load_map(Path(f'maps/{bid}.osu'), replay), rate)
+                self.assertEqual(metrics['releases_within_2ms'], releases)
+                self.assertEqual(metrics['holds_41_92ms'], holds)
+                self.assertEqual(metrics['entry_crossings'], crossings)
+                self.assertEqual(metrics['entry_within_2ms'], prompt)
+                self.assertAlmostEqual(metrics['entry_delay_mean_ms'], mean, places=4)

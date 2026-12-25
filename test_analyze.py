@@ -2,7 +2,7 @@ import unittest
 from datetime import timedelta
 from types import SimpleNamespace
 
-from analyze import clean, measure, rank, np
+from analyze import clean, history, measure, rank, np
 
 
 class TestMovement(unittest.TestCase):
@@ -38,3 +38,12 @@ class TestMovement(unittest.TestCase):
         for x, kind in [(abs(t - 75), "reversal"), (np.minimum(t, 75), "stop")]:
             row = next(measure(t, np.column_stack([x, t * 0])))
             self.assertEqual(row[kind], 1000)
+
+
+class TestHistory(unittest.TestCase):
+    def test_deltas_use_adjacent_plays_by_same_player(self):
+        rows = [dict(player=player, file=date, played_utc=date, hold_p50_ms=ms)
+                for player, date, ms in [('A', '03', None), ('B', '01', 12), ('A', '02', 62),
+                                         ('A', '01', 80), ('A', '04', 77)]]
+        self.assertEqual([r['delta_hold_p50_ms'] for r in history(rows)],
+                         [None, -18, None, None, None])

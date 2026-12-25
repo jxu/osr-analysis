@@ -6,9 +6,10 @@ from pathlib import Path
 
 import numpy as np
 from slider import Replay
+from slider.mod import Mod
 
 from replay_metadata import score_metadata
-from hit_timing import HIT_FIELDS, frames, load_map, plot_sliders, timing
+from hit_timing import HIT_FIELDS, frames, hold_spacing, load_map, plot_sliders, timing
 
 
 def clean(actions):
@@ -152,7 +153,13 @@ def analyze(path, out, count, name, maps, rate=None):
     if events:
         plot(out / (name + ".png"), t, xy, events)
     deviations = np.array([w["max_deviation"] for w in windows if w["max_deviation"] is not None])
+    judged = replay.count_300 + replay.count_100 + replay.count_50 + replay.count_miss
+    points = 6 * replay.count_300 + 2 * replay.count_100 + replay.count_50
+    flags = [name for name in Mod.__members__ if getattr(replay, name, False)]
     summary = dict(file=str(path), version=replay.version, samples=len(t),
+                   player=replay.player_name or '', played_utc=replay.timestamp.isoformat(timespec='microseconds') + 'Z',
+                   header_mods=' '.join(flags) or 'NM', judged=judged,
+                   classic_accuracy_pct=100 * points / (6 * judged) if judged else None,
                    duplicate_ms=duplicates, long_windows=len(deviations),
                    within_0_5_units=int(sum(deviations <= 0.5)), gaps=len(breaks), median_dt_ms=np.median(dt),
                    speed_p99=np.percentile([w["speed"] for w in windows], 99))
@@ -175,6 +182,25 @@ def write_csv(path, rows, fields):
             writer.writerow({k: round(v, 4) if isinstance(v, float) else v for k, v in row.items()})
 
 
+HISTORY_METRICS = ['classic_accuracy_pct', 'estimated_ur', 'hold_p50_ms', 'holds_41_92ms_pct',
+                   'releases_within_2ms_pct', 'entry_delay_mean_ms', 'entry_within_2ms_pct']
+HISTORY_FIELDS = ['player', 'played_utc', 'file', 'map_path', 'version', 'header_mods', 'rate',
+                  'judged', 'matched', 'circle_holds', 'releases_matched', 'entry_crossings',
+                  *HISTORY_METRICS, *['delta_' + key for key in HISTORY_METRICS]]
+
+
+def history(summaries):
+    previous = None
+    for row in sorted(summaries, key=lambda r: (r['player'], r['played_utc'], r['file'])):
+        record = {key: row.get(key) for key in HISTORY_FIELDS}
+        if previous and row['player'] and previous['player'] == row['player']:
+            for key in HISTORY_METRICS:
+                if row.get(key) is not None and previous.get(key) is not None:
+                    record['delta_' + key] = row[key] - previous[key]
+        yield record
+        previous = row
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inputs", nargs="*", type=Path, default=[Path("replays")])
@@ -190,7 +216,7 @@ def main():
     if not files or args.top < 1:
         parser.error("Provide replay files and a positive --top")
     args.out.mkdir(parents=True, exist_ok=True)
-    summaries, events, hits = [], [], []
+    summaries, events, hits, spacing = [], [], [], []
     for number, path in enumerate(files, 1):
         name = path.stem
         if sum(p.stem == name for p in files) > 1:
@@ -202,13 +228,20 @@ def main():
         detail = "no matching beatmap"
         if summary["map_path"]:
             detail = f"slider releases at 0/+1 ms {summary['releases_0_1ms']}/{summary['releases_matched']}"
-            detail += (f", holds within ±2 ms {summary['holds_within_2ms']}/{summary['circle_holds']}"
+            spacing.extend(dict(file=str(path), **row) for row in hold_spacing(aligned))
+            detail += (f", within ±2 map ms {summary['releases_within_2ms']}/{summary['releases_matched']}"
+                       f", holds 41–92 ms {summary['holds_41_92ms']}/{summary['circle_holds']}"
+                       f", entry delay ≤2 ms {summary['entry_within_2ms']}/{summary['entry_crossings']}"
+                       f", holds within ±2 ms {summary['holds_within_2ms']}/{summary['circle_holds']}"
                        f", late entries {summary['late_entries']}/{summary['late_circles']}")
             if summary['estimated_ur'] is not None:
                 detail += f", estimated UR {summary['estimated_ur']:.2f}"
         print(f"{path}  p99 speed {summary['speed_p99']:.0f} units/s, {len(found)} review windows, {detail}")
     fields = list(dict.fromkeys(key for summary in summaries for key in summary))
     write_csv(args.out / "summary.csv", summaries, fields)
+    write_csv(args.out / "history.csv", history(summaries), HISTORY_FIELDS)
+    write_csv(args.out / "hold_spacing.csv", spacing,
+              ["file", "next_gap_real_ms", "holds", "mean_ms", "median_ms", "std_ms"])
     write_csv(args.out / "hits.csv", hits, ["file", *HIT_FIELDS])
     write_csv(args.out / "events.csv", events, [
         "file", "kind", "rank", "time_ms", "speed", "next_speed", "turn_deg",

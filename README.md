@@ -64,6 +64,8 @@ Look for a large share of button releases at exactly 0 or +1 map ms relative to 
 
 For example, score 8143737514 had 145 of 162 releases in this window (89.5%) with an estimated UR of 101.93. Score 8138960058 had 1 of 677 on the same client build and a different map. This comparison motivated the heuristic and does not independently validate it.
 
+Also measure releases **within ±2 map ms**, including both endpoints, on the same matched sliders. This wider window captures small early and late offsets. For comparison, three legitimate-labeled No Mod lazer plays (8138960058, 8145463656 and 8145428541) had 30 of 1,583 releases in this window across different maps.
+
 ### Frequent edge hits
 
 An edge hit is a successful hit with the cursor just inside the circle boundary at the moment of judgement. Humans occasionally hit the edge. The hypothesis is that Relax can produce many more edge hits by triggering a press as soon as the cursor enters a hittable circle.
@@ -77,6 +79,12 @@ Report the fraction of successful circle hits close to 1, along with the count a
 Use matched circle presses inside or on the effective radius, with a recorded release and a preceding cursor sample. Divide the signed press error by the actual playback rate. Among presses **more than 15 real ms late**, count how often the cursor was outside the same circle at the preceding distinct timestamp. Report the count, total late presses and percentage. Check stacking and mods as for edge hits.
 
 This measures whether a late press coincides with the first recorded sample inside after an outside sample. The cursor may have crossed the boundary between samples. Inspect recording gaps and compare similar cursor speeds and sampling intervals before interpreting the result as evidence of Relax.
+
+#### Estimated delay from entry to press
+
+For an eligible in-radius circle hold with a late press, walk backward from the press frame through consecutive inside samples. Find the last outside-to-inside segment and interpolate along the straight segment to the circle boundary. Keep only crossings **after the scheduled start**, including those followed by several inside frames before the press. Exclude crossings with zero elapsed sample time and traces with gaps over 40 map ms. This check has no 15 ms minimum lateness.
+
+Report mean and median delay and the share within 2 real ms of entry among qualifying crossings. Inspect `entry_after_start_real_ms`, `entry_delay_real_ms` and `entry_gap_map_ms` in the hit rows. Sub-frame timing is an estimate sensitive to sampling cadence, path curvature and how the client records presses.
 
 ### Extremely straight jumps
 
@@ -104,6 +112,42 @@ For matched circle presses inside or on the effective radius with a recorded rel
 
 The 11 legitimate-labeled replays in the initial comparison had 1,627/8,815 holds (18.5%) within the window and 5/799 late presses (0.6%) with a preceding sample outside. These pooled counts give more weight to longer plays. The maps and players differ, and this small sample motivated both measurements. Neither percentage has a validated cutoff. The reports remain unverified.
 
+### Bounded circle holds and rhythm changes
+
+Some inputs vary enough to escape the ±2 ms median check while staying inside sharp limits. For the same eligible circle holds, pool both buttons and report the minimum, 5th percentile, median, 95th percentile and maximum in real ms. Count holds below 41 ms, within **41–92 ms inclusive** and above 92 ms. This particular band came from a [comment on the Avery_ report](https://www.reddit.com/r/osureport/comments/1yr3y3k/osustd_avery_relax_cheating_aim_assist_fast/). To look for other bands, `hold_99_low_ms` and `hold_99_high_ms` give the shortest observed interval covering at least 99% of holds. Small samples can make an interval look artificially narrow.
+
+Check whether typical hold length and spread change as the next object gets farther away in time. Group each eligible tap by the real time between its scheduled start and the next scheduled circle or slider head, even if that next object was missed. Skip nonpositive intervals, final objects and intervals into spinners. Long holds can overlap other objects and skew means. Inspect medians, sample counts and individual hits together.
+
+### Stream and jump differences
+
+Compare timing and aim on two groups defined from the mod-adjusted map before looking at presses. These exploratory definitions favor compact streams and widely spaced jumps.
+
+- A stream contains at least eight consecutive circles with each gap greater than zero and at most 100 real ms and each center distance at most three effective radii.
+- A jump target follows another circle by more than zero and at most 200 real ms, with centers at least four radii apart. A stream’s first circle takes precedence if it also qualifies as a jump. Sliders and spinners break both patterns.
+
+For each group, compare total targets, matched presses, in-radius presses and presses both in radius and inside the OD 300 timing window. The last percentage uses **all group targets**, including unmatched ones. Mean radius fraction uses all matches and group UR uses only in-radius matches. The 50 map ms alignment limit still applies. Fast patterns can have ambiguous matches, and a player may specialize in one skill. These counts approximate timing and aim coverage without reconstructing game judgements.
+
+### Changes across a player's available replays
+
+Look for simultaneous shifts in accuracy, hold duration, hold concentration, release precision and entry delay. Compare the same client, rate and similar maps when possible. A change in input device, map selection or replay sampling can affect several measures together.
+
+`history.csv` groups by exact replay header name and orders by UTC play time. Renames can split a history and reused names can combine players. Deltas subtract the previous available play in this run, with percentage changes expressed in percentage points. Missing measurements stay blank. Classic accuracy uses header 300/100/50/miss counts with weights 6/2/1/0 divided by six times the total count. Lazer score accuracy can differ because of slider scoring. Header mod flags may omit lazer settings, so check the playback rate separately.
+
+#### Example from the Avery_ report
+
+| Score | Slider releases within ±2 map ms | Circle holds in 41–92 real ms | Median hold | Entry delay ≤2 real ms | Mean delay | Stream in radius and 300 window | Jump in radius and 300 window |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 8073759401 · Image Material | 693/711 | 1,025/1,032 | 64 ms | 40/49 | 1.49 ms | 392/405 | 17/26 |
+| 8087169284 · The Deceit | 386/387 | 1,049/1,052 | 63 ms | 34/40 | 2.08 ms | 379/390 | 29/42 |
+
+The commenter reported a December 11 change across 94 earlier and 85 later replays, including a median hold shift from 164 to 64 ms and mean entry delay from 18.77 to 1.10 ms. Both local plays are later. They cannot verify that change, and the commenter's filters may differ. The comment also used 41–91 ms before the split and 41–92 ms afterward. The analyzer uses the same inclusive band throughout. These two plays motivated the checks and provide no independent validation of a cutoff.
+
+### Unusual input patterns (manual review)
+
+Look for a fixed rotation across keyboard and mouse channels that persists through rhythm changes, pauses and overlapping presses. Check the full input sequence alongside presses matched to objects. Record the cycle, how long it lasts and any exceptions. In stable replays, K1 and K2 also set their corresponding mouse bits. Count each such press once.
+
+In score 5428130126, all 398 matched circle and slider starts followed `M2 → K1 → K2 → M1` in order. The raw replay also contained one extra K2 press overlapping K1 at 75.613 seconds. The analyzer groups these four channels into two buttons, so this check requires the raw replay. Input flags alone cannot distinguish a practiced technique, hardware or software remapping, and automation.
+
 ### Sudden changes in cursor direction
 
 Look for repeated sharp turns at high speed. Measure the angle between incoming and outgoing movements over short, equal time windows. Report the angle, elapsed time and speed on both sides of the turn. Check the raw frames for a slowdown or pause that the window averages could hide.
@@ -114,7 +158,7 @@ Exclude tiny movements where jitter dominates the angle. Compare turns with the 
 
 A player could submit someone else’s legitimately performed replay, so the movement and timing may look natural. To investigate, compare the replay with available top 50 scores on the same difficulty. Look for long stretches of nearly identical cursor movement and key presses. A close match warrants review of the submission history before drawing conclusions about who played the original.
 
-The scripts currently analyze each replay independently. Existing replay comparison tools can help investigate suspected copies.
+The scripts do not compare cursor paths between replays. Existing replay comparison tools can help investigate suspected copies.
 
 ## Account history and skill level
 
@@ -136,7 +180,9 @@ The default inputs are all osu!standard `.osr` files under `replays/`. Keep clas
 
 The analyzer matches replay MD5 headers against `.osu` files in `maps/` (override with `--maps DIR`). Without a match it still reports cursor movement. Timing uses the embedded lazer speed for DT, NC, HT and DC when available and otherwise uses the default mod rates. Use `--rate 1.2` to override playback speed for all inputs in a run. Variable rates and custom difficulty settings are unsupported.
 
-- `reports/summary.csv` includes estimated rate-adjusted UR, counts of aligned circles in the outermost 5% of the radius and outside the radius, total sliders, matched releases, and the count and percentage at 0 or +1 map ms.
+- `reports/summary.csv` includes estimated rate-adjusted UR, counts of aligned circles in the outermost 5% of the radius and outside the radius, total sliders, matched releases, and counts and percentages at 0 or +1 and within ±2 map ms. It also includes hold percentiles, estimated entry delays and separate stream and jump metrics.
+- `reports/hold_spacing.csv` gives the count, mean, median and population standard deviation of circle holds by next-object interval in real ms. Brackets include the endpoint and parentheses exclude it. Spread requires at least two holds.
+- `reports/history.csv` lists the available plays per player with sample sizes and changes since the preceding play.
 - For circles, the summary gives each button’s median hold time and sample count. `holds_within_2ms_pct` uses all eligible holds as its denominator. `late_entries_pct` uses only eligible presses more than 15 real ms late. The corresponding counts are `holds_within_2ms` out of `circle_holds` and `late_entries` out of `late_circles`. An empty denominator leaves the percentage blank.
 - `reports/hits.csv` lists each circle and slider head, including unmatched objects. Signed errors use map milliseconds (negative means early). Hold durations use real milliseconds. Cursor offsets use playfield units and `radius_fraction` uses the effective circle radius. For eligible circles, `hold_within_2ms` and `late_entry` are 1 for a match and 0 otherwise. A blank means the measurement does not apply. Inspect `previous_radius_fraction` and `previous_gap_real_ms` to assess how precisely the replay captured the crossing.
 - `*-sliders.png` compares press and release errors for the same sliders. `review_hits.py` uses the same parser for the timing and aim histograms.
