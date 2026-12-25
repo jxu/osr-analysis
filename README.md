@@ -7,7 +7,7 @@
 - **Legitimate** plays were recorded by the collector or by players the collector knows are legitimate. The collector confirmed this for the group without specifying which applies to each play.
 - **Suspected cheating** reflects community or collector assessments. A report linked in `label_evidence_url` may concern the player generally. Use `notes` for score-specific observations.
 
-Keep movement findings, account restrictions and score availability separate from labels. Record the acquisition date, original download URL, label source, supporting evidence and dated revisions when available. The initial inventory date is the date the files were catalogued. Acquisition dates and download routes were unknown. Score URLs are lookup references. No online scores were independently verified. HTTP 403 on score 8022574844 indicates a browser verification challenge and leaves score availability unknown.
+Keep movement findings, account restrictions and score availability separate from labels. Record the acquisition date, original download URL, label source, supporting evidence and dated revisions when available. For the initial files, `inventory_date` records when they were catalogued. Their acquisition dates and download routes were unknown. Use osu! API v2 to check score details and record unusual results in `notes`, such as a replay that remains downloadable when the score lookup returns 404.
 
 The initial files follow `solo-replay-osu_<beatmap ID>_<score ID>.osr`. Both IDs come from filenames. The two lazer files also confirm their score IDs through embedded `online_id` values and supply client builds, user IDs and mods. The stable-style replay supplies a version number and legacy mod flags. Play times come from replay headers in UTC to the second.
 
