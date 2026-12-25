@@ -41,6 +41,12 @@ For this research, flag a replay as **blatant Relax cheating** when its **rate-a
 
 For a constant playback rate, calculate `10 × standard deviation of hit errors in map milliseconds ÷ playback rate`. Use the actual speed multiplier, such as 1.5 for default Double Time. If UR already uses real-world timing, as in current osu!lazer results, use it directly.
 
+### Slider releases synchronized with the end time
+
+Look for a large share of button releases at exactly 0 or +1 map ms relative to the rounded slider end. Compare the spread of press and release errors. Precise releases across many slider lengths despite variable press timing can indicate automated input even when UR looks ordinary. Report the count, denominator and percentage. Check for small samples, client timing effects, button switches and early releases before drawing conclusions. There is no validated percentage cutoff.
+
+For example, score 8143737514 had 145 of 162 releases in this window (89.5%) with an estimated UR of 101.93. Score 8138960058 had 1 of 677 on the same client build and a different map. This comparison motivated the heuristic and does not independently validate it.
+
 ### Frequent edge hits
 
 An edge hit is a successful hit with the cursor just inside the circle boundary at the moment of judgement. Humans occasionally hit the edge. The hypothesis is that Relax can produce many more edge hits by triggering a press as soon as the cursor enters a hittable circle.
@@ -93,7 +99,15 @@ python -m unittest
 
 The default inputs are all osu!standard `.osr` files under `replays/`. Keep classifications in `replays.csv`. The analyzer ignores labels. You can specify files or folders with `python analyze.py folder replay.osr --top 10 --out review`.
 
-Open reports/events.csv for replay timestamps in ms and reports/summary.csv for distributions. Each PNG shows the highest ranked example per category. Dots show recorded positions with duplicate timestamps collapsed to the last position. The ring marks the interpolated review time. Negative times, the startup placeholder and terminal seed are excluded. Gaps over 40 ms split the trace.
+The analyzer matches replay MD5 headers against `.osu` files in `maps/` (override with `--maps DIR`). Without a match it still reports cursor movement. Timing uses default DT/NC, HT or normal rates from the replay flags. For a custom constant speed, use `--rate 1.2` with only replays played at that rate. Variable rates and custom difficulty settings are unsupported.
+
+- `reports/summary.csv` includes estimated rate-adjusted UR, counts of aligned circles in the outermost 5% of the radius and outside the radius, total sliders, matched releases, and the count and percentage at 0 or +1 map ms.
+- `reports/hits.csv` lists each circle and slider head, including unmatched objects. Signed errors use map milliseconds (negative means early). Hold durations use real milliseconds. Cursor offsets use playfield units and `radius_fraction` uses the effective circle radius.
+- `*-sliders.png` compares press and release errors for the same sliders. `review_hits.py` uses the same parser for the timing and aim histograms.
+
+Press alignment requires mutually nearest timestamps within 50 map ms and excludes ties. For slider releases, require exactly one press within ±40 map ms and a recorded release of that same button. The end time includes repeats and rounds the full slider duration to the nearest millisecond. The percentage denominator is matched releases. Blank timing fields indicate missing data. These estimates do not reconstruct game judgements. Misses and extra presses can bias them.
+
+Open reports/events.csv for replay timestamps in ms and reports/summary.csv for distributions. Each movement PNG shows the highest ranked example per category. Dots show recorded positions with duplicate timestamps collapsed to the last position. The ring marks the interpolated review time. Negative times, the startup placeholder and terminal seed are excluded. Gaps over 40 ms split the trace.
 
 Every 10 ms within a continuous segment, the script compares net displacement in the preceding and following 50 ms using linear interpolation. Speeds are osu! playfield units per replay second, without clock rate adjustment. A curved path or reversal can reduce net speed even during continuous motion.
 

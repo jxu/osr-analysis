@@ -1,10 +1,13 @@
-"""Rank unusual cursor movements in standard osu! replays for manual review."""
+"""Review cursor movements and input timing in standard osu! replays for manual review."""
 import argparse
 import csv
+import hashlib
 from pathlib import Path
 
 import numpy as np
 from slider import Replay
+
+from hit_timing import HIT_FIELDS, frames, load_map, plot_sliders, timing
 
 
 def clean(actions):
@@ -110,13 +113,11 @@ def plot(path, t, xy, events):
     fig.savefig(path, dpi=145)
 
 
-def analyze(path, out, count, name):
+def analyze(path, out, count, name, maps, rate=None):
     replay = Replay.from_path(path, retrieve_beatmap=False)
     if replay.mode.value != 0:
         raise ValueError("Only osu!standard supported")
-    actions = replay.actions
-    if len(actions) >= 2 and (actions[-1].offset - actions[-2].offset).total_seconds() == -12.345:
-        actions = actions[:-1]
+    actions = frames(replay)
     t, xy, duplicates = clean(actions)
     dt = np.diff(t)
     breaks = np.flatnonzero(dt > 40) + 1
@@ -135,7 +136,14 @@ def analyze(path, out, count, name):
                    within_0_5_units=int(sum(deviations <= 0.5)), gaps=len(breaks), median_dt_ms=np.median(dt),
                    speed_p99=np.percentile([w["speed"] for w in windows], 99))
     summary.update({kind + "_max": max(w[kind] for w in windows) for kind in KINDS})
-    return summary, [dict(file=str(path), **event) for event in events]
+    hits = []
+    map_path = maps.get(replay.beatmap_md5)
+    summary['map_path'] = str(map_path) if map_path else ''
+    if map_path:
+        metrics, hits = timing(replay, load_map(map_path, replay), rate)
+        summary.update(metrics)
+        plot_sliders(out / (name + "-sliders.png"), hits)
+    return summary, [dict(file=str(path), **event) for event in events], hits
 
 
 def write_csv(path, rows, fields):
@@ -151,21 +159,34 @@ def main():
     parser.add_argument("inputs", nargs="*", type=Path, default=[Path("replays")])
     parser.add_argument("--out", type=Path, default=Path("reports"))
     parser.add_argument("--top", type=int, default=5)
+    parser.add_argument("--maps", type=Path, default=Path("maps"), help="Folder of .osu files")
+    parser.add_argument("--rate", type=float, help="Override default mod playback rate for all inputs")
     args = parser.parse_args()
+    if args.rate is not None and (not np.isfinite(args.rate) or args.rate <= 0):
+        parser.error("--rate must be positive and finite")
+    maps = {hashlib.md5(p.read_bytes()).hexdigest(): p for p in args.maps.rglob("*.osu")}
     files = sorted({p for root in args.inputs for p in (root.rglob("*.osr") if root.is_dir() else [root])})
     if not files or args.top < 1:
         parser.error("Provide replay files and a positive --top")
     args.out.mkdir(parents=True, exist_ok=True)
-    summaries, events = [], []
+    summaries, events, hits = [], [], []
     for number, path in enumerate(files, 1):
         name = path.stem
         if sum(p.stem == name for p in files) > 1:
             name = f"{number}-{name}"
-        summary, found = analyze(path, args.out, args.top, name)
+        summary, found, aligned = analyze(path, args.out, args.top, name, maps, args.rate)
+        hits.extend(dict(file=str(path), **h) for h in aligned)
         summaries.append(summary)
         events.extend(found)
-        print(f"{path}  p99 speed {summary['speed_p99']:.0f} units/s, {len(found)} review windows")
-    write_csv(args.out / "summary.csv", summaries, summaries[0].keys())
+        detail = "no matching beatmap"
+        if summary["map_path"]:
+            detail = f"slider releases at 0/+1 ms {summary['releases_0_1ms']}/{summary['releases_matched']}"
+            if summary['estimated_ur'] is not None:
+                detail += f", estimated UR {summary['estimated_ur']:.2f}"
+        print(f"{path}  p99 speed {summary['speed_p99']:.0f} units/s, {len(found)} review windows, {detail}")
+    fields = list(dict.fromkeys(key for summary in summaries for key in summary))
+    write_csv(args.out / "summary.csv", summaries, fields)
+    write_csv(args.out / "hits.csv", hits, ["file", *HIT_FIELDS])
     write_csv(args.out / "events.csv", events, [
         "file", "kind", "rank", "time_ms", "speed", "next_speed", "turn_deg",
         "span", "max_deviation", *KINDS])

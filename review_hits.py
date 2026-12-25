@@ -1,41 +1,21 @@
 """Exploratory press alignment in map time. This does not simulate osu! scoring."""
 import csv
-import hashlib
 from pathlib import Path
 
 import numpy as np
 from matplotlib.figure import Figure
-from slider import Beatmap, Replay, Spinner
+from slider import Replay
+
+from hit_timing import load_map, timing
 
 
 def align(record):
     replay = Replay.from_path(record["replay_path"], retrieve_beatmap=False)
     path = Path(record["local_map_path"])
-    if hashlib.md5(path.read_bytes()).hexdigest() != replay.beatmap_md5:
-        raise ValueError(f"Replay/map mismatch: {path}")
-    beatmap = Beatmap.from_path(path)
-    objects = beatmap.hit_objects(hard_rock="HR" in record["mods"].split())
-    targets = np.array([(round(o.time.total_seconds()*1000), *o.position)
-                        for o in objects if not isinstance(o, Spinner)])
-    # slider 0.8.4 passes the two primary button mask bits to key1/key2.
-    presses = []
-    previous = (False, False)
-    frames = replay.actions
-    if len(frames) > 1 and (frames[-1].offset-frames[-2].offset).total_seconds() == -12.345:
-        frames = frames[:-1]
-    for frame in frames:
-        current = (frame.key1, frame.key2)
-        if any(now and not old for now, old in zip(current, previous)):
-            presses.append((round(frame.offset.total_seconds()*1000), *frame.position))
-        previous = current
-    clicks = np.array(presses)
-    pairs = []
-    # Mutual nearest timestamps prevent assigning one click to multiple objects.
-    for i, (ms, x, y) in enumerate(targets):
-        time, cx, cy = clicks[np.abs(clicks[:, 0] - ms).argmin()]
-        if abs(time-ms) <= 50 and np.abs(targets[:, 0]-time).argmin() == i:
-            pairs.append((ms, time-ms, cx-x, cy-y))
-    return np.array(pairs), len(targets), len(presses)
+    summary, hits = timing(replay, load_map(path, replay))
+    pairs = [(h["start_ms"], h["press_error_ms"], h["dx"], h["dy"])
+             for h in hits if "button" in h]
+    return np.asarray(pairs).reshape(-1, 4), summary["targets"], summary["presses"]
 
 
 def main():
@@ -53,8 +33,8 @@ def main():
             ms, dt, dx, dy = pairs.T
             radius = np.hypot(dx, dy)
             band = (radius >= 4.5) & (radius <= 5.5)
-            writer.writerow([r["beatmap_id"], targets, presses, len(ms), int(dt.min()),
-                             int(dt.max()), round(dt.std(), 3), sum(abs(dt) <= 3), sum(band), sum(abs(dx-dy) < 1)])
+            writer.writerow([r["beatmap_id"], targets, presses, len(ms), min(dt, default=None),
+                             max(dt, default=None), round(dt.std(), 3) if len(dt) else None, sum(abs(dt) <= 3), sum(band), sum(abs(dx-dy) < 1)])
             hist.hist(dt, bins=np.arange(-50.5, 51), color="#146e87")
             hist.set_title(f"{r['beatmap_id']} · {r['mods'] or 'NM'}\n{len(ms)}/{targets} matched")
             hist.set_xlabel("Press − object time (ms)")
