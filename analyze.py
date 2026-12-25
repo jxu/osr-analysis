@@ -15,18 +15,24 @@ def clean(actions):
     rows = {}
     duplicates = 0
     last = None
+    previous = None
     for frame in actions:
         t = round(frame.offset.total_seconds() * 1000)
         x, y = frame.position
         if t < 0 or (x, y) == (256, -500):
             continue
         if last is not None and t < last:
+            # Stable can emit a redundant idle sample 1 ms out of order after skipping an intro.
+            if (t == last - 1 and rows[last] == (x, y)
+                    and not (previous.key1 or previous.key2 or frame.key1 or frame.key2)):
+                continue
             raise ValueError("Unexpected backwards timestamp")
         if not np.isfinite([x, y]).all():
             raise ValueError("Invalid cursor coordinate")
         duplicates += t in rows
         rows[t] = (x, y)
         last = t
+        previous = frame
     return np.array(list(rows)), np.array(list(rows.values())), duplicates
 
 

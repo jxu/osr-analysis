@@ -6,6 +6,17 @@ from analyze import clean, measure, rank, np
 
 
 class TestMovement(unittest.TestCase):
+    def test_redundant_idle_sample_one_ms_early(self):
+        def sample(ms, xy=(1, 2), down=False):
+            return SimpleNamespace(offset=timedelta(milliseconds=ms), position=xy,
+                                   key1=down, key2=False)
+
+        t, _, _ = clean([sample(11562), sample(11561), sample(11565)])
+        self.assertEqual(t.tolist(), [11562, 11565])
+        for bad in (sample(11560), sample(11561, (2, 2)), sample(11561, down=True)):
+            with self.assertRaises(ValueError):
+                clean([sample(11562), bad])
+
     def test_duplicates_and_lead_in(self):
         frames = [SimpleNamespace(offset=timedelta(milliseconds=t), position=xy)
                   for t, xy in [(0, (256, -500)), (-7, (1, 1)), (1, (2, 3)), (1, (4, 5))]]
