@@ -17,7 +17,22 @@ SHA-256 identifies each replay file. Beatmap MD5 matches the replay to an exact 
 
 ### Collecting files from a score link
 
-Both the replay and the beatmap can be downloaded programmatically. Only the replay requires an access token.
+Run `python -m pip install -r requirements.txt` once. Put `OSU_CLIENT_ID` and `OSU_CLIENT_SECRET` in the gitignored `.env` at the project root or export them in your environment. Use the modern score ID or URL.
+
+```sh
+python collect.py 8143737514
+python collect.py https://osu.ppy.sh/scores/8143737514 \
+  --label suspected_cheating --type relax \
+  --evidence https://www.reddit.com/r/osureport/comments/1ysrvvm/osustdfruitsalad3281relaxbot/
+```
+
+The collector prints the saved paths. Pass the replay path to `python analyze.py`. New rows default to blank labels and restriction status. Use `--label legitimate`, `suspected_cheating` or `verified_cheating` only when supported by the collector's assessment. Suspected reports default to unverified. Supply one or more types after `--type` and optional context with `--notes`. Repeating the command verifies complete local files offline. Empty fields can be filled, and conflicting annotations require explicit review in the CSV.
+
+If score lookup returns 403 or 404, the collector still tries the replay download and uses the embedded beatmap MD5 for lookup. It checks the lazer online ID or the stable legacy score ID when available. An unavailable score does not establish an account restriction. Failed downloads and hash mismatches leave the inventory unchanged.
+
+#### Manual collection and API details
+
+The public beatmap file requires no token. The collector authenticates API requests with the client credentials grant.
 
 1. Take the score ID from the score URL. To download the `.osr` file into `replays/`, call [osu! API v2](https://osu.ppy.sh/docs/index.html#undocumented-GETapi-v2-scores--score--download) at `GET https://osu.ppy.sh/api/v2/scores/<score_id>/download` with an `Authorization: Bearer <access_token>` header. Use the [OAuth client credentials grant](https://osu.ppy.sh/docs/index.html#client-credentials-grant) with the `public` scope. No interactive login is needed. Keep `OSU_CLIENT_ID` and `OSU_CLIENT_SECRET` in the gitignored `.env` file. The score page also offers a manual download.
 2. Follow the beatmap link to find the difficulty’s beatmap ID. This differs from the score ID and beatmapset ID. The public URL `https://osu.ppy.sh/osu/<beatmap_id>` serves the `.osu` file without an API token. For example, run this from the project root to download Ascension to Heaven [Death].

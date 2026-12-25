@@ -1,3 +1,5 @@
 slider==0.8.4
 numpy>=1.23
 matplotlib>=3.6
+requests>=2.28
+python-dotenv>=1.0
